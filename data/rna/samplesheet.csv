@@ -1,0 +1,5 @@
+sample,fastq_1,fastq_2,strandedness
+T0_rep1,SRR11614566_1.fastq.gz,SRR11614566_2.fastq.gz,auto
+T0_rep2,SRR11614567_1.fastq.gz,SRR11614567_2.fastq.gz,auto
+T6h_rep1,SRR11614568_1.fastq.gz,SRR11614568_2.fastq.gz,auto
+T6h_rep2,SRR11614569_1.fastq.gz,SRR11614569_2.fastq.gz,auto
