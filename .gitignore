@@ -1,3 +1,9 @@
+# Large raw data files (downloaded by fetch scripts)
+data/ms/*.raw
+data/ms/checksums.json
+data/rna/*.fastq.gz
+data/rna/checksums.json
+
 # Byte-compiled / optimized / DLL files
 __pycache__/
 *.py[codz]
