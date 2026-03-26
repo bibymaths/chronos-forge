@@ -61,20 +61,24 @@ def fetch_files() -> dict[str, str]:
     api = Files()
     all_files = api.get_all_files_from_project(PROJECT_ACCESSION)
 
-    # Keep only .raw files and take the first 4
+    # Keep only .raw files and index them by filename for deterministic lookup
     raw_files = [f for f in all_files if f.get("fileName", "").endswith(".raw")]
-    raw_files = raw_files[:4]
+    raw_files_by_name = {f.get("fileName", ""): f for f in raw_files}
 
-    if len(raw_files) < 4:
+    # Sort alphabetically for a stable ordering, then take the first 4.
+    # For PXD028735 (TNF time series) alphabetical sort maps to:
+    #   T0_rep1, T0_rep2, T60_rep1, T60_rep2 — consistent with ANNOTATION_ROWS.
+    selected_remote_names = sorted(raw_files_by_name)[:4]
+
+    if len(selected_remote_names) < 4:
         sys.exit(
             f"Expected at least 4 .raw files in {PROJECT_ACCESSION}, "
-            f"found {len(raw_files)}"
+            f"found {len(selected_remote_names)}"
         )
 
     checksums: dict[str, str] = {}
-    for idx, entry in enumerate(raw_files):
-        remote_name = entry["fileName"]
-        local_name = EXPECTED_FILES[idx]
+    for local_name, remote_name in zip(EXPECTED_FILES, selected_remote_names):
+        entry = raw_files_by_name[remote_name]
         local_path = DATA_DIR / local_name
 
         # Download via PRIDE FTP/HTTP link
@@ -87,10 +91,15 @@ def fetch_files() -> dict[str, str]:
         if downloaded.exists() and downloaded != local_path:
             downloaded.rename(local_path)
 
-        # Verify checksum
-        expected_sha1 = entry.get("checksum", "")
+        # Verify checksum — fail fast if PRIDE provides no checksum
+        expected_sha1 = entry.get("checksum")
+        if not expected_sha1:
+            sys.exit(
+                f"No checksum provided by PRIDE for {remote_name}; "
+                "cannot verify file integrity."
+            )
         actual_sha1 = sha1_file(local_path)
-        if expected_sha1 and actual_sha1 != expected_sha1:
+        if actual_sha1 != expected_sha1:
             sys.exit(
                 f"Checksum mismatch for {local_name}: "
                 f"expected {expected_sha1}, got {actual_sha1}"

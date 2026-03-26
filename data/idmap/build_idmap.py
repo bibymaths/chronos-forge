@@ -258,10 +258,19 @@ def poll_status(job_id: str, max_wait: int = 300) -> None:
             with urlopen(url, timeout=30) as resp:
                 status = json.loads(resp.read())
         except HTTPError as exc:
-            print(f"  Transient error polling status: {exc.code} — retrying ...")
-            time.sleep(interval)
-            elapsed += interval
-            continue
+            status_code = getattr(exc, "code", None)
+            # Retry only on known transient errors (rate limiting and server errors).
+            if status_code is not None and (
+                status_code == 429 or 500 <= status_code < 600
+            ):
+                print(f"  Transient error polling status: {exc.code} — retrying ...")
+                time.sleep(interval)
+                elapsed += interval
+                continue
+            # Fail fast on non-retryable errors (e.g. invalid job ID).
+            sys.exit(
+                f"UniProt ID mapping status check failed: {exc.code} {exc.reason}"
+            )
         if "results" in status or status.get("jobStatus") == "FINISHED":
             return
         if "jobStatus" in status:
@@ -285,9 +294,19 @@ def fetch_results(job_id: str) -> list[dict]:
 def build_mapping_tables(
     results: list[dict],
 ) -> tuple[list[dict], list[dict]]:
-    """Build forward and reverse mapping tables from UniProt results."""
-    forward: list[dict] = []  # ensembl → uniprot
-    reverse: list[dict] = []  # uniprot → ensembl
+    """Build forward and reverse mapping tables from UniProt results.
+
+    Forward (ensembl → uniprot): one row per result entry (an Ensembl ID may
+    map to more than one UniProt accession, each on its own row).
+
+    Reverse (uniprot → ensembl): one row per UniProt accession.  Multiple
+    Ensembl IDs that map to the same UniProt accession are aggregated with
+    a semicolon separator so that ``uniprot_id`` remains a unique key.
+    """
+    forward: list[dict] = []  # ensembl → uniprot (one row per result)
+
+    # Collect uniprot → {ensembl IDs, gene symbols} for aggregation
+    reverse_map: dict[str, dict] = {}  # uniprot_id → {"ensembl_ids": [...], "gene_symbols": [...]}
 
     for entry in results:
         ensembl_id = entry.get("from", "")
@@ -302,21 +321,34 @@ def build_mapping_tables(
             uniprot_id = str(to_entry)
             gene_symbol = ""
 
-        if ensembl_id and uniprot_id:
-            forward.append(
-                {
-                    "ensembl_gene_id": ensembl_id,
-                    "uniprot_id": uniprot_id,
-                    "gene_symbol": gene_symbol,
-                }
-            )
-            reverse.append(
-                {
-                    "uniprot_id": uniprot_id,
-                    "ensembl_gene_id": ensembl_id,
-                    "gene_symbol": gene_symbol,
-                }
-            )
+        if not (ensembl_id and uniprot_id):
+            continue
+
+        forward.append(
+            {
+                "ensembl_gene_id": ensembl_id,
+                "uniprot_id": uniprot_id,
+                "gene_symbol": gene_symbol,
+            }
+        )
+
+        # Aggregate into reverse map
+        if uniprot_id not in reverse_map:
+            reverse_map[uniprot_id] = {"ensembl_ids": [], "gene_symbols": []}
+        if ensembl_id not in reverse_map[uniprot_id]["ensembl_ids"]:
+            reverse_map[uniprot_id]["ensembl_ids"].append(ensembl_id)
+        if gene_symbol and gene_symbol not in reverse_map[uniprot_id]["gene_symbols"]:
+            reverse_map[uniprot_id]["gene_symbols"].append(gene_symbol)
+
+    # Build reverse rows with semicolon-joined values for one-to-many mappings
+    reverse: list[dict] = [
+        {
+            "uniprot_id": uniprot_id,
+            "ensembl_gene_id": ";".join(data["ensembl_ids"]),
+            "gene_symbol": ";".join(data["gene_symbols"]),
+        }
+        for uniprot_id, data in reverse_map.items()
+    ]
 
     return forward, reverse
 

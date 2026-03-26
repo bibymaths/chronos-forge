@@ -94,15 +94,39 @@ def fetch_fastqs() -> dict[str, str]:
                 "conda install -c bioconda sra-tools"
             )
 
-        # Gzip the output files
+        # Gzip the output files and validate expected outputs at each step
         for suffix in ("_1.fastq", "_2.fastq"):
             raw = DATA_DIR / f"{srr}{suffix}"
             gz = DATA_DIR / f"{srr}{suffix}.gz"
-            if raw.exists():
-                print(f"  Compressing {raw.name} ...")
+
+            if not raw.exists():
+                sys.exit(
+                    f"Expected FASTQ file '{raw.name}' was not produced by "
+                    f"fasterq-dump for accession {srr}. Aborting."
+                )
+
+            print(f"  Compressing {raw.name} ...")
+            try:
                 subprocess.run(["gzip", "-f", str(raw)], check=True)
-            if gz.exists():
-                checksums[gz.name] = md5_file(gz)
+            except FileNotFoundError:
+                sys.exit(
+                    "gzip not found. Please install gzip "
+                    "(e.g. apt install gzip or brew install gzip)."
+                )
+            except subprocess.CalledProcessError as exc:
+                sys.exit(
+                    f"gzip failed while compressing {raw.name} "
+                    f"(exit code {exc.returncode}). "
+                    "Please check disk space, file permissions, and try again."
+                )
+
+            if not gz.exists():
+                sys.exit(
+                    f"Compression failed: expected gzipped file '{gz.name}' "
+                    f"was not created for accession {srr}. Aborting."
+                )
+
+            checksums[gz.name] = md5_file(gz)
 
     return checksums
 
