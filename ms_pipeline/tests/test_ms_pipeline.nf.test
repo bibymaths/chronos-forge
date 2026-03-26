@@ -1,0 +1,20 @@
+nextflow_pipeline {
+    projectDir = "../../ms_pipeline"
+}
+
+test("MS pipeline produces fold_changes.csv") {
+    when {
+        params {
+            raw_dir = "../../data/ms"
+            outdir  = "test_results"
+        }
+    }
+    then {
+        assert path("test_results/ms/fold_changes.csv").exists()
+        assert path("test_results/ms/fold_changes.csv").readLines().size() > 1
+        def cols = path("test_results/ms/fold_changes.csv").readLines()[0]
+        assert cols.contains("ProteinName")
+        assert cols.contains("logFC")
+        assert cols.contains("adj.pvalue")
+    }
+}
