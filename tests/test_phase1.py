@@ -14,6 +14,7 @@ from pathlib import Path
 import pytest
 
 ROOT = Path(__file__).resolve().parent.parent
+MIN_EXPECTED_MAPPING_ROWS = 100
 MS_DIR = ROOT / "data" / "ms"
 RNA_DIR = ROOT / "data" / "rna"
 IDMAP_DIR = ROOT / "data" / "idmap"
@@ -135,8 +136,9 @@ def test_idmap_nonempty():
         reader = csv.DictReader(fh, delimiter="\t")
         rows = list(reader)
 
-    assert len(rows) > 100, (
-        f"Expected >100 rows in ensembl_to_uniprot.tsv, found {len(rows)}"
+    assert len(rows) > MIN_EXPECTED_MAPPING_ROWS, (
+        f"Expected >{MIN_EXPECTED_MAPPING_ROWS} rows in ensembl_to_uniprot.tsv, "
+        f"found {len(rows)}"
     )
 
     # Verify expected columns

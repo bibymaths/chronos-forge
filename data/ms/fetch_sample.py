@@ -91,8 +91,8 @@ def fetch_files() -> dict[str, str]:
         expected_sha1 = entry.get("checksum", "")
         actual_sha1 = sha1_file(local_path)
         if expected_sha1 and actual_sha1 != expected_sha1:
-            print(
-                f"WARNING: checksum mismatch for {local_name}: "
+            sys.exit(
+                f"Checksum mismatch for {local_name}: "
                 f"expected {expected_sha1}, got {actual_sha1}"
             )
         checksums[local_name] = actual_sha1

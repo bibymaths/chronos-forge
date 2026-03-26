@@ -240,8 +240,11 @@ def submit_id_mapping(ids: list[str]) -> str:
         {"from": "Ensembl", "to": "UniProtKB", "ids": ",".join(ids)}
     ).encode()
     req = Request(url, data=data, method="POST")
-    with urlopen(req, timeout=60) as resp:
-        result = json.loads(resp.read())
+    try:
+        with urlopen(req, timeout=60) as resp:
+            result = json.loads(resp.read())
+    except HTTPError as exc:
+        sys.exit(f"UniProt ID mapping submission failed: {exc.code} {exc.reason}")
     return result["jobId"]
 
 
@@ -251,8 +254,14 @@ def poll_status(job_id: str, max_wait: int = 300) -> None:
     elapsed = 0
     interval = 5
     while elapsed < max_wait:
-        with urlopen(url, timeout=30) as resp:
-            status = json.loads(resp.read())
+        try:
+            with urlopen(url, timeout=30) as resp:
+                status = json.loads(resp.read())
+        except HTTPError as exc:
+            print(f"  Transient error polling status: {exc.code} — retrying ...")
+            time.sleep(interval)
+            elapsed += interval
+            continue
         if "results" in status or status.get("jobStatus") == "FINISHED":
             return
         if "jobStatus" in status:
@@ -265,8 +274,11 @@ def poll_status(job_id: str, max_wait: int = 300) -> None:
 def fetch_results(job_id: str) -> list[dict]:
     """Fetch completed mapping results."""
     url = f"{UNIPROT_API}/idmapping/results/{job_id}?format=json&size=500"
-    with urlopen(url, timeout=60) as resp:
-        data = json.loads(resp.read())
+    try:
+        with urlopen(url, timeout=60) as resp:
+            data = json.loads(resp.read())
+    except HTTPError as exc:
+        sys.exit(f"Failed to fetch mapping results: {exc.code} {exc.reason}")
     return data.get("results", [])
 
 
