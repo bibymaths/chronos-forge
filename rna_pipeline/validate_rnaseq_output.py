@@ -53,14 +53,14 @@ def _count_samples(samplesheet: Path) -> int:
             )
             sys.exit(1)
 
-        samples: set = set()
+        samples: set[str] = set()
         for row in reader:
             samples.add(row[sample_col])
 
         return len(samples)
 
 
-def _find_column(fieldnames: list, *candidates: str) -> Optional[str]:
+def _find_column(fieldnames: list[str], *candidates: str) -> Optional[str]:
     """Return the first column name that matches any candidate (case-insensitive).
 
     Searches fieldnames for each candidate in order and returns the actual
