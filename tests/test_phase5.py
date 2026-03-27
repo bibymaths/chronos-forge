@@ -6,7 +6,6 @@ so they run unconditionally without requiring actual pipeline results.
 """
 
 import json
-import re
 from pathlib import Path
 
 import numpy as np
@@ -217,6 +216,57 @@ class TestCombinedMatrix:
                 f"Column '{col}' not prefixed with layer name"
             )
 
+    def test_combined_feature_ids_are_prefixed(self, study_root):
+        combined = pd.read_csv(study_root / "combined" / "logFC_matrix.csv", index_col=0)
+        for fid in combined.index:
+            assert fid.startswith("ms:") or fid.startswith("rna:"), (
+                f"feature_id '{fid}' not prefixed with layer name"
+            )
+
+    def test_combined_index_is_unique(self, study_root):
+        combined = pd.read_csv(study_root / "combined" / "logFC_matrix.csv", index_col=0)
+        assert not combined.index.duplicated().any(), (
+            "Combined logFC matrix has duplicate feature_ids"
+        )
+
+
+class TestAlignmentCheck:
+    """prepare_study_dir must raise when logFC and padj matrices are misaligned."""
+
+    def test_index_mismatch_raises(self, tmp_path, ms_matrices_dir):
+        # Copy matrices to an isolated directory before tampering
+        import shutil
+        isolated = tmp_path / "isolated_ms"
+        shutil.copytree(ms_matrices_dir, isolated)
+        src = sorted(isolated.glob("*_padj_matrix.csv"))[0]
+        df = pd.read_csv(src, index_col=0)
+        df.index = pd.Index(
+            [f"X_{i}" for i in range(len(df))], name="feature_id"
+        )
+        df.to_csv(src)
+        with pytest.raises(ValueError, match="Index mismatch"):
+            prepare_study_dir(
+                study_id="bad_align",
+                outdir=tmp_path / "studies",
+                ms_dir=isolated,
+            )
+
+    def test_column_mismatch_raises(self, tmp_path, ms_matrices_dir):
+        # Copy matrices to an isolated directory before tampering
+        import shutil
+        isolated = tmp_path / "isolated_ms"
+        shutil.copytree(ms_matrices_dir, isolated)
+        src = sorted(isolated.glob("*_padj_matrix.csv"))[0]
+        df = pd.read_csv(src, index_col=0)
+        df.columns = [f"padj_XTRA{i}" for i in range(len(df.columns))]
+        df.to_csv(src)
+        with pytest.raises(ValueError, match="Column mismatch"):
+            prepare_study_dir(
+                study_id="bad_cols",
+                outdir=tmp_path / "studies",
+                ms_dir=isolated,
+            )
+
 
 class TestFindMatrixPair:
     """_find_matrix_pair must locate or reject file pairs."""
@@ -229,6 +279,20 @@ class TestFindMatrixPair:
     def test_missing_padj_raises(self, tmp_path):
         (tmp_path / "x_logFC_matrix.csv").touch()
         with pytest.raises(FileNotFoundError, match="padj"):
+            _find_matrix_pair(tmp_path)
+
+    def test_multiple_logfc_raises(self, tmp_path):
+        (tmp_path / "a_logFC_matrix.csv").touch()
+        (tmp_path / "b_logFC_matrix.csv").touch()
+        (tmp_path / "x_padj_matrix.csv").touch()
+        with pytest.raises(FileNotFoundError, match="Multiple"):
+            _find_matrix_pair(tmp_path)
+
+    def test_multiple_padj_raises(self, tmp_path):
+        (tmp_path / "x_logFC_matrix.csv").touch()
+        (tmp_path / "a_padj_matrix.csv").touch()
+        (tmp_path / "b_padj_matrix.csv").touch()
+        with pytest.raises(FileNotFoundError, match="Multiple"):
             _find_matrix_pair(tmp_path)
 
 

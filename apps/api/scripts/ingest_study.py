@@ -20,11 +20,13 @@ import datetime
 import json
 from pathlib import Path
 
+import numpy as np
 import pandas as pd
 
 # ── Constants ────────────────────────────────────────────────────────
 
-MATRIX_SUFFIXES = ("_logFC_matrix.csv", "_padj_matrix.csv")
+LOGFC_SUFFIX = "_logFC_matrix.csv"
+PADJ_SUFFIX = "_padj_matrix.csv"
 
 
 # ── Helpers ──────────────────────────────────────────────────────────
@@ -33,17 +35,28 @@ MATRIX_SUFFIXES = ("_logFC_matrix.csv", "_padj_matrix.csv")
 def _find_matrix_pair(directory: Path) -> tuple[Path, Path]:
     """Return (logFC_path, padj_path) from *directory*.
 
-    Raises ``FileNotFoundError`` when either file is missing.
+    Raises ``FileNotFoundError`` when either file is missing or when
+    more than one candidate is found for a suffix (ambiguous input).
     """
-    logfc_files = sorted(directory.glob("*_logFC_matrix.csv"))
-    padj_files = sorted(directory.glob("*_padj_matrix.csv"))
+    logfc_files = sorted(directory.glob(f"*{LOGFC_SUFFIX}"))
+    padj_files = sorted(directory.glob(f"*{PADJ_SUFFIX}"))
     if not logfc_files:
         raise FileNotFoundError(
-            f"No *_logFC_matrix.csv found in {directory}"
+            f"No *{LOGFC_SUFFIX} found in {directory}"
+        )
+    if len(logfc_files) > 1:
+        raise FileNotFoundError(
+            f"Multiple *{LOGFC_SUFFIX} found in {directory}: {logfc_files}; "
+            "expected exactly one"
         )
     if not padj_files:
         raise FileNotFoundError(
-            f"No *_padj_matrix.csv found in {directory}"
+            f"No *{PADJ_SUFFIX} found in {directory}"
+        )
+    if len(padj_files) > 1:
+        raise FileNotFoundError(
+            f"Multiple *{PADJ_SUFFIX} found in {directory}: {padj_files}; "
+            "expected exactly one"
         )
     return logfc_files[0], padj_files[0]
 
@@ -66,7 +79,24 @@ def validate_matrix(path: Path) -> pd.DataFrame:
         raise ValueError(
             f"Expected index name 'feature_id', got '{df.index.name}' in {path}"
         )
-    prefix = "logFC_" if "logFC" in path.name else "padj_"
+    # Determine expected column prefix from the canonical filename suffix;
+    # fall back to inspecting the actual column names for non-standard filenames.
+    if path.name.endswith(LOGFC_SUFFIX):
+        prefix = "logFC_"
+    elif path.name.endswith(PADJ_SUFFIX):
+        prefix = "padj_"
+    else:
+        all_logfc = all(c.startswith("logFC_") for c in df.columns)
+        all_padj = all(c.startswith("padj_") for c in df.columns)
+        if all_logfc and not all_padj:
+            prefix = "logFC_"
+        elif all_padj and not all_logfc:
+            prefix = "padj_"
+        else:
+            raise ValueError(
+                f"Could not determine expected column prefix for {path}; "
+                "columns must all start with 'logFC_' or all start with 'padj_'."
+            )
     bad_cols = [c for c in df.columns if not c.startswith(prefix)]
     if bad_cols:
         raise ValueError(
@@ -82,13 +112,16 @@ def build_layer_summary(logfc: pd.DataFrame, padj: pd.DataFrame) -> dict:
     timepoints = sorted(
         c.replace("logFC_", "") for c in logfc.columns
     )
+    finite_vals = logfc.values.ravel()
+    finite_vals = finite_vals[~np.isnan(finite_vals)]
+    if len(finite_vals) > 0:
+        logfc_range: list = [float(np.min(finite_vals)), float(np.max(finite_vals))]
+    else:
+        logfc_range = [None, None]
     return {
         "features": int(len(logfc)),
         "timepoints": timepoints,
-        "logFC_range": [
-            float(logfc.values.min()),
-            float(logfc.values.max()),
-        ],
+        "logFC_range": logfc_range,
     }
 
 
@@ -145,6 +178,22 @@ def prepare_study_dir(
         logfc_df = validate_matrix(logfc_src)
         padj_df = validate_matrix(padj_src)
 
+        # Verify that logFC and padj matrices are aligned on feature index and timepoints
+        logfc_tp = [c.replace("logFC_", "") for c in logfc_df.columns]
+        padj_tp = [c.replace("padj_", "") for c in padj_df.columns]
+        if not logfc_df.index.equals(padj_df.index):
+            raise ValueError(
+                f"Index mismatch between logFC ({logfc_src.name}) and padj "
+                f"({padj_src.name}) for layer '{layer_name}'. Both matrices must "
+                "have the same features in the same order."
+            )
+        if logfc_tp != padj_tp:
+            raise ValueError(
+                f"Column mismatch between logFC ({logfc_src.name}) and padj "
+                f"({padj_src.name}) for layer '{layer_name}'. Both matrices must "
+                "have the same timepoint columns in the same order."
+            )
+
         # Write validated copies into study dir
         layer_dir = study_root / layer_name
         layer_dir.mkdir(exist_ok=True)
@@ -153,13 +202,18 @@ def prepare_study_dir(
 
         manifest["layers"][layer_name] = build_layer_summary(logfc_df, padj_df)
 
+        # Prefix feature_ids with layer name so combined rows stay unambiguous
+        # even when MS and RNA share UniProt IDs.
+        prefixed_index = pd.Index(
+            logfc_df.index.map(lambda fid: f"{layer_name}:{fid}"), name="feature_id"
+        )
         combined_logfc_frames.append(
-            logfc_df.rename(
+            logfc_df.set_axis(prefixed_index).rename(
                 columns={c: f"{layer_name}:{c}" for c in logfc_df.columns}
             )
         )
         combined_padj_frames.append(
-            padj_df.rename(
+            padj_df.set_axis(prefixed_index).rename(
                 columns={c: f"{layer_name}:{c}" for c in padj_df.columns}
             )
         )
