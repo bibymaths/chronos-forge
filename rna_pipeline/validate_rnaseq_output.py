@@ -81,8 +81,10 @@ def validate_multiqc(stats_path: Path) -> dict:
         )
 
         if sample_col is None:
-            print("ERROR: Cannot find sample column in MultiQC stats",
-                  file=sys.stderr)
+            print(
+                "ERROR: Cannot find sample column in MultiQC stats",
+                file=sys.stderr,
+            )
             sys.exit(1)
 
         for row in reader:

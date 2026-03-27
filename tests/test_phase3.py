@@ -96,8 +96,9 @@ def fake_multiqc_fail(tmp_path):
 def fake_counts(tmp_path):
     """Write a minimal gene-count matrix with >10 000 rows and 5 columns."""
     counts = tmp_path / "salmon.merged.gene_counts.tsv"
+    n_genes = 10_500  # must exceed MIN_GENE_COUNT (10 000) in validation
     header = "gene_id\tT0_rep1\tT0_rep2\tT6h_rep1\tT6h_rep2\n"
-    rows = "".join(f"ENSG{i:011d}\t{i}\t{i+1}\t{i+2}\t{i+3}\n" for i in range(10_500))
+    rows = "".join(f"ENSG{i:011d}\t{i}\t{i+1}\t{i+2}\t{i+3}\n" for i in range(n_genes))
     counts.write_text(header + rows)
     return counts
 
@@ -163,7 +164,8 @@ def test_validate_counts_wrong_columns(fake_counts):
     """Wrong sample count must cause SystemExit."""
     mod = _load_validate_module()
     with pytest.raises(SystemExit):
-        mod.validate_counts(fake_counts, n_samples=5)  # expect 6 cols, have 5
+        # fixture has 5 columns (gene_id + 4 samples); n_samples=5 expects 6
+        mod.validate_counts(fake_counts, n_samples=5)
 
 
 # ── 3C  run_diffabundance.sh ───────────────────────────────────────
