@@ -10,6 +10,7 @@ work/
 .nextflow.log*
 results/
 test_results/
+studies/
 
 # Byte-compiled / optimized / DLL files
 __pycache__/
