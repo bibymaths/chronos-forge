@@ -9,8 +9,9 @@ process MZQC_CHECK {
 
     script:
     """
-    pip install qccalculator pymzqc -q
-    python3 ${projectDir}/bin/mzqc_check.py ${mzml_file} ${mzml_file.baseName}.mzqc \
+    pip install --target /tmp/mzqc_deps qccalculator pymzqc -q
+    PYTHONPATH=/tmp/mzqc_deps python3 "${projectDir}/bin/mzqc_check.py" \
+        "${mzml_file}" "${mzml_file.baseName}.mzqc" \
         --min_ms2 ${params.qc_min_ms2} --min_tic ${params.qc_min_tic}
     """
 }

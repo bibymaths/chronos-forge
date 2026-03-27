@@ -9,17 +9,16 @@ process INTEGRITY_CHECK {
 
     script:
     """
-    python3 -c "
-import hashlib, sys
-h = hashlib.sha256()
-with open('${file}', 'rb') as fh:
-    for chunk in iter(lambda: fh.read(1 << 20), b''):
-        h.update(chunk)
-digest = h.hexdigest()
-exp = '${expected_sha256}'
-if exp != 'SKIP' and digest != exp:
-    sys.exit(f'INTEGRITY FAIL at ${stage}: got {digest}, expected {exp}')
-open('${stage}_${file.baseName}_integrity.log','w').write(f'PASS {digest}')
-"
+    set -euo pipefail
+
+    digest=\$(sha256sum '${file}' | awk '{print \$1}')
+    exp='${expected_sha256}'
+
+    if [ "\$exp" != "SKIP" ] && [ "\$digest" != "\$exp" ]; then
+        echo "INTEGRITY FAIL at ${stage}: got \$digest, expected \$exp" >&2
+        exit 1
+    fi
+
+    echo "PASS \$digest" > '${stage}_${file.baseName}_integrity.log'
     """
 }

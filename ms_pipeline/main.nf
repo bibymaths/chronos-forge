@@ -21,8 +21,16 @@ include { MZQC_CHECK                         } from './modules/mzqc_check'
 // ── Main workflow ───────────────────────────────────────────
 
 workflow {
-    // Channel of raw files from the input directory
-    raw_ch = Channel.fromPath(params.raw_dir + "/*.raw")
+    // Validate required input parameters before doing any work
+    if ( !params.raw_dir )   { error "Missing required parameter: --raw_dir"   }
+    if ( !params.fasta )     { error "Missing required parameter: --fasta"     }
+    if ( !params.annotation ){ error "Missing required parameter: --annotation"}
+    if ( !params.contrasts ) { error "Missing required parameter: --contrasts" }
+
+    // Channel of raw files from the input directory; fail fast when none exist
+    raw_ch = Channel
+        .fromPath("${params.raw_dir}/*.raw", checkIfExists: true)
+        .ifEmpty { error "No .raw files found in directory: ${params.raw_dir}" }
 
     // Step 1: Convert raw → mzML
     mzml_ch = MSCONVERT(raw_ch)
@@ -45,13 +53,13 @@ workflow {
     )
 
     // Step 6: Format for MSstats
-    // Use a placeholder path when phospho output is absent
-    phospho_ch = MAXQUANT.out.phospho.ifEmpty(file("NO_PHOSPHO"))
+    // phospho is an optional MaxQuant output; pass the channel directly —
+    // MSSTATS_FORMAT declares it optional: true and handles absence in script.
     MSSTATS_FORMAT(
         MAXQUANT.out.evidence,
         MAXQUANT.out.protein_groups,
         params.annotation,
-        phospho_ch
+        MAXQUANT.out.phospho
     )
 
     // Step 7: Run MSstats group comparison → fold_changes.csv
