@@ -5,9 +5,7 @@ All tests use synthetic fixture data so they run unconditionally without
 requiring actual pipeline results.
 """
 
-import os
 import re
-import tempfile
 from pathlib import Path
 
 import numpy as np
@@ -21,7 +19,7 @@ IDMAP_PATH = ROOT / "data" / "idmap" / "ensembl_to_uniprot.tsv"
 
 import sys
 sys.path.insert(0, str(ROOT))
-from etl.clean_to_timeseries import ms_to_matrix, rna_to_matrix, load_idmap
+from etl.clean_to_timeseries import ms_to_matrix, rna_to_matrix
 
 
 @pytest.fixture()
@@ -139,7 +137,7 @@ def test_no_duplicate_feature_ids(ms_matrices, rna_matrices):
 def test_idmap_applied_rna(rna_matrices):
     """At least 50% of RNA feature_ids should be UniProt format (e.g. P25963)."""
     lfc, _ = rna_matrices
-    uniprot_re = re.compile(r"^[A-Z][0-9]{5}$")
+    uniprot_re = re.compile(r"^[A-Z][A-Z0-9]{5}$")
     ids = lfc.index.tolist()
     n_uniprot = sum(1 for fid in ids if uniprot_re.match(str(fid)))
     ratio = n_uniprot / len(ids)
@@ -153,7 +151,7 @@ def test_ms_bad_csv_raises(tmp_path):
     bad = tmp_path / "bad.csv"
     pd.DataFrame({"col_a": [1], "col_b": [2]}).to_csv(bad, index=False)
     prefix = str(tmp_path / "bad_out")
-    with pytest.raises(AssertionError):
+    with pytest.raises(ValueError):
         ms_to_matrix(
             csv_path=str(bad),
             idmap_path=str(IDMAP_PATH),

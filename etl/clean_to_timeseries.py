@@ -3,14 +3,20 @@
 Converts MSstats or DESeq2 long-format CSV to wide time series matrix.
 Outputs two CSVs per run: logFC_matrix.csv and padj_matrix.csv.
 """
-import pandas as pd, numpy as np, argparse, sys, json
+import argparse
+from pathlib import Path
+
+import pandas as pd
 
 REQUIRED_MS_COLS  = {"ProteinName", "Label", "logFC", "adj.pvalue"}
 REQUIRED_RNA_COLS = {"gene_id", "log2FoldChange", "padj"}
 
 def load_idmap(path):
     df = pd.read_csv(path, sep="\t")
-    assert {"ensembl_gene_id","uniprot_id","gene_symbol"}.issubset(df.columns)
+    required = {"ensembl_gene_id", "uniprot_id", "gene_symbol"}
+    missing = required - set(df.columns)
+    if missing:
+        raise ValueError(f"Missing columns in idmap: {missing}")
     return df.set_index("ensembl_gene_id")["uniprot_id"].to_dict(), \
            df.set_index("ensembl_gene_id")["gene_symbol"].to_dict()
 
@@ -22,16 +28,17 @@ def parse_timepoint(label, baseline="T0"):
             return label.split(sep)[0].strip().split("_")[-1]
     return label.strip()
 
-def ms_to_matrix(csv_path, idmap_path, baseline, out_prefix, study_type):
+def ms_to_matrix(csv_path, idmap_path=None, baseline="T0", out_prefix=None, study_type="protein"):
     df = pd.read_csv(csv_path)
     missing = REQUIRED_MS_COLS - set(df.columns)
-    assert not missing, f"Missing columns in MS CSV: {missing}"
-    df = df[df["issue"].isna() | (df["issue"] == "")]  # drop failed models
+    if missing:
+        raise ValueError(f"Missing columns in MS CSV: {missing}")
+    if "issue" in df.columns:
+        df = df[df["issue"].isna() | (df["issue"] == "")]  # drop failed models
     df["timepoint"] = df["Label"].apply(lambda x: parse_timepoint(x, baseline))
     df = df.rename(columns={"ProteinName":"feature_id",
                              "logFC":"logFC_val","adj.pvalue":"padj_val"})
     df["feature_type"] = study_type  # "protein" or "phospho"
-    df["T0_logFC"] = 0.0
     # Add explicit T0 row
     t0_rows = df[["feature_id","feature_type"]].drop_duplicates().copy()
     t0_rows["timepoint"] = baseline
@@ -54,11 +61,15 @@ def rna_to_matrix(contrast_dir, idmap_path, baseline, out_prefix):
     import glob
     ens2uni, ens2sym = load_idmap(idmap_path)
     frames_lfc, frames_paj = [], []
-    for f in sorted(glob.glob(f"{contrast_dir}/*.deseq2.results.tsv")):
+    tsv_files = sorted(glob.glob(f"{contrast_dir}/*.deseq2.results.tsv"))
+    if not tsv_files:
+        raise ValueError(f"No *.deseq2.results.tsv files found in {contrast_dir}")
+    for f in tsv_files:
         tmp = pd.read_csv(f, sep="\t")
         missing = REQUIRED_RNA_COLS - set(tmp.columns)
-        assert not missing, f"Missing columns in {f}: {missing}"
-        tp = parse_timepoint(f.split("/")[-1].replace(".deseq2.results.tsv",""),
+        if missing:
+            raise ValueError(f"Missing columns in {f}: {missing}")
+        tp = parse_timepoint(Path(f).name.replace(".deseq2.results.tsv", ""),
                              baseline)
         tmp["timepoint"] = tp
         tmp["uniprot_id"] = tmp["gene_id"].map(ens2uni)
@@ -93,12 +104,14 @@ if __name__ == "__main__":
     p = argparse.ArgumentParser()
     p.add_argument("--mode", choices=["ms","rna"], required=True)
     p.add_argument("--input",    required=True)
-    p.add_argument("--idmap",    required=True)
+    p.add_argument("--idmap",    default=None)
     p.add_argument("--baseline", default="T0")
     p.add_argument("--out_prefix", required=True)
     p.add_argument("--study_type", default="protein",
                    choices=["protein","phospho","rna"])
     args = p.parse_args()
+    if args.mode == "rna" and args.idmap is None:
+        p.error("--idmap is required for --mode rna")
     if args.mode == "ms":
         ms_to_matrix(args.input, args.idmap, args.baseline,
                      args.out_prefix, args.study_type)
