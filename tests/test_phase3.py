@@ -104,6 +104,41 @@ def fake_counts(tmp_path):
 
 
 @pytest.fixture()
+def fake_multiqc_missing_rrna_col(tmp_path):
+    """Write a MultiQC TSV that is missing the rRNA column."""
+    stats = tmp_path / "multiqc_general_stats.txt"
+    stats.write_text(textwrap.dedent("""\
+        Sample\tSTAR_mqc-generalstats-star-uniquely_mapped_percent
+        T0_rep1\t85.3
+        T0_rep2\t82.0
+    """))
+    return stats
+
+
+@pytest.fixture()
+def fake_counts_exact_threshold(tmp_path):
+    """Gene-count matrix with exactly MIN_GENE_COUNT (10 000) genes — should fail."""
+    counts = tmp_path / "salmon.merged.gene_counts.tsv"
+    header = "gene_id\tT0_rep1\tT0_rep2\tT6h_rep1\tT6h_rep2\n"
+    rows = "".join(f"ENSG{i:011d}\t{i}\t{i+1}\t{i+2}\t{i+3}\n" for i in range(10_000))
+    counts.write_text(header + rows)
+    return counts
+
+
+@pytest.fixture()
+def fake_samplesheet_with_lanes(tmp_path):
+    """Samplesheet where the same sample has two rows (e.g. two lanes)."""
+    ss = tmp_path / "samplesheet.csv"
+    ss.write_text(textwrap.dedent("""\
+        sample,fastq_1,fastq_2,strandedness
+        T0_rep1,T0_rep1_L001_R1.fastq.gz,T0_rep1_L001_R2.fastq.gz,auto
+        T0_rep1,T0_rep1_L002_R1.fastq.gz,T0_rep1_L002_R2.fastq.gz,auto
+        T6h_rep1,T6h_rep1_R1.fastq.gz,T6h_rep1_R2.fastq.gz,auto
+    """))
+    return ss
+
+
+@pytest.fixture()
 def fake_counts_too_few_genes(tmp_path):
     """Gene-count matrix with only 50 genes."""
     counts = tmp_path / "salmon.merged.gene_counts.tsv"
@@ -166,6 +201,27 @@ def test_validate_counts_wrong_columns(fake_counts):
     with pytest.raises(SystemExit):
         # fixture has 5 columns (gene_id + 4 samples); n_samples=5 expects 6
         mod.validate_counts(fake_counts, n_samples=5)
+
+
+def test_validate_multiqc_missing_column_exits(fake_multiqc_missing_rrna_col):
+    """Missing rRNA column in MultiQC stats must cause SystemExit."""
+    mod = _load_validate_module()
+    with pytest.raises(SystemExit):
+        mod.validate_multiqc(fake_multiqc_missing_rrna_col)
+
+
+def test_validate_counts_exact_threshold_fails(fake_counts_exact_threshold):
+    """Gene-count matrix with exactly MIN_GENE_COUNT genes must fail (need >)."""
+    mod = _load_validate_module()
+    with pytest.raises(SystemExit):
+        mod.validate_counts(fake_counts_exact_threshold, n_samples=4)
+
+
+def test_count_samples_unique(fake_samplesheet_with_lanes):
+    """_count_samples() must count unique sample IDs, not total rows."""
+    mod = _load_validate_module()
+    count = mod._count_samples(fake_samplesheet_with_lanes)
+    assert count == 2, "Two unique samples expected even with duplicate rows"
 
 
 # ── 3C  run_diffabundance.sh ───────────────────────────────────────

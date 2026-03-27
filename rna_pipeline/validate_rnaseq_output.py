@@ -13,6 +13,7 @@ import csv
 import json
 import sys
 from pathlib import Path
+from typing import Optional
 
 # ── defaults ────────────────────────────────────────────────────────
 
@@ -39,14 +40,32 @@ MIN_GENE_COUNT = 10_000
 
 
 def _count_samples(samplesheet: Path) -> int:
-    """Return the number of data rows in the nf-core samplesheet."""
+    """Return the number of unique samples in the nf-core samplesheet."""
     with open(samplesheet, newline="") as fh:
         reader = csv.DictReader(fh)
-        return sum(1 for _ in reader)
+        fieldnames = reader.fieldnames or []
+
+        sample_col = _find_column(fieldnames, "sample")
+        if sample_col is None:
+            print(
+                "ERROR: Cannot find 'sample' column in nf-core samplesheet",
+                file=sys.stderr,
+            )
+            sys.exit(1)
+
+        samples: set = set()
+        for row in reader:
+            samples.add(row[sample_col])
+
+        return len(samples)
 
 
-def _find_column(fieldnames: list[str], *candidates: str) -> str | None:
-    """Return the first column name that matches any candidate (case-insensitive)."""
+def _find_column(fieldnames: list, *candidates: str) -> Optional[str]:
+    """Return the first column name that matches any candidate (case-insensitive).
+
+    Searches fieldnames for each candidate in order and returns the actual
+    column name from fieldnames on the first match, or None if not found.
+    """
     lower_map = {f.lower(): f for f in fieldnames}
     for c in candidates:
         if c.lower() in lower_map:
@@ -87,19 +106,48 @@ def validate_multiqc(stats_path: Path) -> dict:
             )
             sys.exit(1)
 
+        if mapping_col is None:
+            print(
+                "ERROR: Cannot find mapping rate column in MultiQC stats",
+                file=sys.stderr,
+            )
+            sys.exit(1)
+
+        if rrna_col is None:
+            print(
+                "ERROR: Cannot find rRNA percentage column in MultiQC stats",
+                file=sys.stderr,
+            )
+            sys.exit(1)
+
         for row in reader:
             sample = row[sample_col]
-            mapping_rate = (
-                float(row[mapping_col]) if mapping_col and row.get(mapping_col) else None
-            )
-            rrna_pct = (
-                float(row[rrna_col]) if rrna_col and row.get(rrna_col) else None
-            )
+
+            mapping_rate = None
+            if row.get(mapping_col):
+                try:
+                    mapping_rate = float(row[mapping_col])
+                except ValueError:
+                    mapping_rate = None
+
+            rrna_pct = None
+            if row.get(rrna_col):
+                try:
+                    rrna_pct = float(row[rrna_col])
+                except ValueError:
+                    rrna_pct = None
 
             passed = True
-            if mapping_rate is not None and mapping_rate < MIN_MAPPING_RATE:
+
+            # Missing or invalid mapping/rRNA values are treated as QC failures.
+            if mapping_rate is None:
                 passed = False
-            if rrna_pct is not None and rrna_pct > MAX_RRNA_PCT:
+            elif mapping_rate < MIN_MAPPING_RATE:
+                passed = False
+
+            if rrna_pct is None:
+                passed = False
+            elif rrna_pct > MAX_RRNA_PCT:
                 passed = False
 
             results[sample] = {
@@ -118,7 +166,7 @@ def validate_counts(counts_path: Path, n_samples: int) -> None:
         header = next(reader)
         n_genes = sum(1 for _ in reader)
 
-    if n_genes < MIN_GENE_COUNT:
+    if n_genes <= MIN_GENE_COUNT:
         print(
             f"ERROR: Gene count matrix has {n_genes} genes "
             f"(expected >{MIN_GENE_COUNT})",
