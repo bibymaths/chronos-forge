@@ -1,1 +1,7 @@
 pytest>=7.0
+pandas>=1.5
+numpy>=1.23
+requests>=2.28
+pysradb>=1.4
+pridepy>=0.0.6
+responses>=0.23

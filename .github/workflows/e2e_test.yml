@@ -1,0 +1,31 @@
+name: End-to-End Pipeline Test
+on: [push, pull_request]
+permissions:
+  contents: read
+jobs:
+  e2e:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Install deps
+        run: pip install -r requirements.txt
+      - name: Install Nextflow + nf-test
+        run: |
+          set -e
+          mkdir -p "$HOME/.local/bin"
+          curl -s https://get.nextflow.io | bash
+          mv nextflow "$HOME/.local/bin/"
+          export PATH="$HOME/.local/bin:$PATH"
+          curl -fsSL https://code.askimed.com/install/nf-test | bash
+      - name: Phase 1 - data fetch + checksums
+        run: pytest tests/test_phase1.py -v
+      - name: Phase 4 - ETL with fixture data
+        run: pytest tests/test_phase4.py -v
+        # Uses pre-downloaded fixture CSVs in tests/fixtures/
+      - name: Phase 5 - study directory ingestion
+        run: pytest tests/test_phase5.py -v
+      - name: db_write - matrix upload (local + HTTP mock)
+        run: pytest tests/test_db_write.py -v
