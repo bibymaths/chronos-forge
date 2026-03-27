@@ -1,0 +1,161 @@
+#!/usr/bin/env python3
+"""Phase 4 tests — validate ETL cleaning script and time series matrix output.
+
+All tests use synthetic fixture data so they run unconditionally without
+requiring actual pipeline results.
+"""
+
+import re
+from pathlib import Path
+
+import numpy as np
+import pandas as pd
+import pytest
+
+ROOT = Path(__file__).resolve().parent.parent
+IDMAP_PATH = ROOT / "data" / "idmap" / "ensembl_to_uniprot.tsv"
+
+# ── synthetic fixture helpers ────────────────────────────────────────
+
+import sys
+sys.path.insert(0, str(ROOT))
+from etl.clean_to_timeseries import ms_to_matrix, rna_to_matrix
+
+
+@pytest.fixture()
+def ms_csv(tmp_path):
+    """Create a synthetic MSstats fold-change CSV."""
+    rows = []
+    proteins = ["P25963", "Q04864", "O00221", "Q13489", "Q13794"]
+    for prot in proteins:
+        rows.append({
+            "ProteinName": prot,
+            "Label": "TNF_T60 vs TNF_T0",
+            "logFC": np.random.uniform(-2, 2),
+            "adj.pvalue": np.random.uniform(0, 0.1),
+            "issue": "",
+        })
+    df = pd.DataFrame(rows)
+    p = tmp_path / "fold_changes.csv"
+    df.to_csv(p, index=False)
+    return p
+
+
+@pytest.fixture()
+def rna_contrast_dir(tmp_path):
+    """Create a synthetic DESeq2 results directory with one contrast file."""
+    idmap = pd.read_csv(IDMAP_PATH, sep="\t")
+    gene_ids = idmap["ensembl_gene_id"].tolist()
+    # Add some unmapped genes too
+    extra = [f"ENSG_UNKNOWN_{i:04d}" for i in range(20)]
+    all_genes = gene_ids + extra
+
+    contrast_dir = tmp_path / "deseq2"
+    contrast_dir.mkdir()
+
+    df = pd.DataFrame({
+        "gene_id": all_genes,
+        "log2FoldChange": np.random.uniform(-3, 3, len(all_genes)),
+        "padj": np.random.uniform(0, 0.5, len(all_genes)),
+    })
+    out = contrast_dir / "T6h_vs_T0.deseq2.results.tsv"
+    df.to_csv(out, sep="\t", index=False)
+    return contrast_dir
+
+
+@pytest.fixture()
+def ms_matrices(ms_csv, tmp_path):
+    """Run ms_to_matrix and return (lfc, paj) DataFrames."""
+    prefix = str(tmp_path / "ms_out")
+    lfc, paj = ms_to_matrix(
+        csv_path=str(ms_csv),
+        idmap_path=str(IDMAP_PATH),
+        baseline="T0",
+        out_prefix=prefix,
+        study_type="protein",
+    )
+    return lfc, paj
+
+
+@pytest.fixture()
+def rna_matrices(rna_contrast_dir, tmp_path):
+    """Run rna_to_matrix and return (lfc, paj) DataFrames."""
+    prefix = str(tmp_path / "rna_out")
+    lfc, paj = rna_to_matrix(
+        contrast_dir=str(rna_contrast_dir),
+        idmap_path=str(IDMAP_PATH),
+        baseline="T0",
+        out_prefix=prefix,
+    )
+    return lfc, paj
+
+
+# ── tests ────────────────────────────────────────────────────────────
+
+
+def test_ms_matrix_shape(ms_matrices):
+    """MS logFC matrix has expected columns (logFC_T0, logFC_T60) and ProteinName index."""
+    lfc, _ = ms_matrices
+    assert "logFC_T0" in lfc.columns, f"Missing logFC_T0; cols={list(lfc.columns)}"
+    assert "logFC_T60" in lfc.columns, f"Missing logFC_T60; cols={list(lfc.columns)}"
+    assert lfc.index.name == "feature_id"
+    assert len(lfc) == 5  # 5 proteins in fixture
+
+
+def test_rna_matrix_shape(rna_matrices):
+    """RNA logFC matrix has expected columns (logFC_T0, logFC_T6h)."""
+    lfc, _ = rna_matrices
+    assert "logFC_T0" in lfc.columns, f"Missing logFC_T0; cols={list(lfc.columns)}"
+    assert "logFC_T6h" in lfc.columns, f"Missing logFC_T6h; cols={list(lfc.columns)}"
+    assert lfc.index.name == "feature_id"
+    assert len(lfc) > 0
+
+
+def test_t0_column_is_zero(ms_matrices, rna_matrices):
+    """All values in logFC_T0 must be 0.0."""
+    for label, (lfc, _) in [("MS", ms_matrices), ("RNA", rna_matrices)]:
+        assert (lfc["logFC_T0"] == 0.0).all(), (
+            f"{label}: logFC_T0 contains non-zero values"
+        )
+
+
+def test_padj_t0_is_one(ms_matrices, rna_matrices):
+    """All values in padj_T0 must be 1.0."""
+    for label, (_, paj) in [("MS", ms_matrices), ("RNA", rna_matrices)]:
+        assert (paj["padj_T0"] == 1.0).all(), (
+            f"{label}: padj_T0 contains non-1.0 values"
+        )
+
+
+def test_no_duplicate_feature_ids(ms_matrices, rna_matrices):
+    """Matrix index must be unique (no duplicate feature_ids)."""
+    for label, (lfc, paj) in [("MS", ms_matrices), ("RNA", rna_matrices)]:
+        assert lfc.index.is_unique, f"{label}: logFC matrix has duplicate feature_ids"
+        assert paj.index.is_unique, f"{label}: padj matrix has duplicate feature_ids"
+
+
+def test_idmap_applied_rna(rna_matrices):
+    """At least 50% of RNA feature_ids should be UniProt format (e.g. P25963)."""
+    lfc, _ = rna_matrices
+    uniprot_re = re.compile(r"^[A-Z][A-Z0-9]{5}$")
+    ids = lfc.index.tolist()
+    n_uniprot = sum(1 for fid in ids if uniprot_re.match(str(fid)))
+    ratio = n_uniprot / len(ids)
+    assert ratio >= 0.50, (
+        f"Only {ratio:.1%} of RNA feature_ids are UniProt format; expected ≥50%"
+    )
+
+
+def test_ms_bad_csv_raises(tmp_path):
+    """Passing a CSV without required columns must raise AssertionError."""
+    bad = tmp_path / "bad.csv"
+    pd.DataFrame({"col_a": [1], "col_b": [2]}).to_csv(bad, index=False)
+    prefix = str(tmp_path / "bad_out")
+    with pytest.raises(ValueError):
+        ms_to_matrix(
+            csv_path=str(bad),
+            idmap_path=str(IDMAP_PATH),
+            baseline="T0",
+            out_prefix=prefix,
+            study_type="protein",
+        )
