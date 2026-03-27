@@ -4,6 +4,13 @@ data/ms/checksums.json
 data/rna/*.fastq.gz
 data/rna/checksums.json
 
+# Nextflow artifacts
+work/
+.nextflow/
+.nextflow.log*
+results/
+test_results/
+
 # Byte-compiled / optimized / DLL files
 __pycache__/
 *.py[codz]

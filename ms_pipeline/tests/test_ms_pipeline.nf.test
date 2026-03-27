@@ -1,0 +1,31 @@
+nextflow_pipeline {
+    name    "MS pipeline produces fold_changes.csv"
+    script  "../main.nf"
+    config  "../nextflow.config"
+    profile "docker,test"
+}
+
+test("MS pipeline produces fold_changes.csv") {
+    when {
+        params {
+            raw_dir = "${baseDir}/../../data/ms"
+            outdir  = "${outputDir}"
+        }
+    }
+    then {
+        // Skip when no .raw files are available (mirrors Phase 1 checksum skip)
+        def rawDataDir = new File("${baseDir}/../../data/ms")
+        def hasRawFiles = rawDataDir.exists() && rawDataDir.isDirectory() &&
+            rawDataDir.listFiles()?.any { it.name.toLowerCase().endsWith(".raw") }
+        if (!hasRawFiles) {
+            println "Skipping MS pipeline nf-test: no .raw files found in ${rawDataDir.canonicalPath}"
+            return
+        }
+        assert path("${outputDir}/ms/fold_changes.csv").exists()
+        assert path("${outputDir}/ms/fold_changes.csv").readLines().size() > 1
+        def cols = path("${outputDir}/ms/fold_changes.csv").readLines()[0]
+        assert cols.contains("ProteinName")
+        assert cols.contains("logFC")
+        assert cols.contains("adj.pvalue")
+    }
+}
