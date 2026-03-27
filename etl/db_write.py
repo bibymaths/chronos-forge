@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-Phase 5 (pipeline step) — Upload time-series matrices to the ChronosForge database.
+Phase 5 (pipeline step) - Upload time-series matrices to the ChronosForge database.
 
 Reads a pair of logFC / padj matrices produced by clean_to_timeseries.py and
 uploads them to the REST API (or writes them to a local study directory when
@@ -20,6 +20,7 @@ Environment variables
 API_BASE_URL   Base URL of the REST API (e.g. http://localhost:8000).
                When unset the script falls back to writing a local study dir.
 API_TOKEN      Bearer token for API authentication.
+               Required when API_BASE_URL is set.
 """
 from __future__ import annotations
 
@@ -31,32 +32,15 @@ from pathlib import Path
 
 import pandas as pd
 
-
-# ── Validation helpers ────────────────────────────────────────────────
-
-
-def _load_and_validate(path: Path, expected_prefix: str) -> pd.DataFrame:
-    """Load a matrix CSV and validate its basic structure."""
-    if not path.is_file():
-        raise FileNotFoundError(f"Matrix file not found: {path}")
-    df = pd.read_csv(path, index_col=0)
-    if df.empty:
-        raise ValueError(f"Matrix is empty: {path}")
-    if df.index.name != "feature_id":
-        raise ValueError(
-            f"Expected index column named 'feature_id', got '{df.index.name}' in {path}"
-        )
-    bad = [c for c in df.columns if not c.startswith(expected_prefix)]
-    if bad:
-        raise ValueError(
-            f"Unexpected columns {bad} in {path}; expected prefix '{expected_prefix}'"
-        )
-    if df.index.duplicated().any():
-        raise ValueError(f"Duplicate feature_ids in {path}")
-    return df
+# validate_matrix (from apps/api/scripts/ingest_study) checks that a matrix CSV:
+#   * is non-empty and readable
+#   * has a 'feature_id' index column
+#   * has all data columns starting with 'logFC_' (for logFC files) or 'padj_' (for padj files)
+#   * has no duplicate feature_ids
+from apps.api.scripts.ingest_study import validate_matrix
 
 
-# ── Upload / write functions ──────────────────────────────────────────
+# -- Upload / write functions ------------------------------------------
 
 
 def _post_to_api(
@@ -89,7 +73,7 @@ def _post_to_api(
         raise RuntimeError(
             f"API upload failed [{resp.status_code}]: {resp.text}"
         )
-    print(f"Uploaded layer '{layer}' for study '{study_id}' → {url}")
+    print(f"Uploaded layer '{layer}' for study '{study_id}' -> {url}")
 
 
 def _write_local(
@@ -121,11 +105,11 @@ def _write_local(
         )
         + "\n"
     )
-    print(f"Written layer '{layer}' for study '{study_id}' → {layer_dir}")
+    print(f"Written layer '{layer}' for study '{study_id}' -> {layer_dir}")
     return layer_dir
 
 
-# ── CLI ───────────────────────────────────────────────────────────────
+# -- CLI ---------------------------------------------------------------
 
 
 def main(argv: list[str] | None = None) -> None:
@@ -151,8 +135,8 @@ def main(argv: list[str] | None = None) -> None:
     lfc_path = Path(args.lfc_matrix)
     padj_path = Path(args.padj_matrix)
 
-    lfc = _load_and_validate(lfc_path, "logFC_")
-    padj = _load_and_validate(padj_path, "padj_")
+    lfc = validate_matrix(lfc_path)
+    padj = validate_matrix(padj_path)
 
     # Sanity-check alignment between the two matrices
     if not lfc.index.equals(padj.index):
@@ -170,6 +154,11 @@ def main(argv: list[str] | None = None) -> None:
     api_token = os.environ.get("API_TOKEN", "")
 
     if api_base_url:
+        if not api_token:
+            sys.exit(
+                "Error: API_BASE_URL is set but API_TOKEN is missing.\n"
+                "Please set the API_TOKEN environment variable with a valid bearer token."
+            )
         _post_to_api(lfc, padj, args.study_id, args.layer, args.organism,
                      api_base_url, api_token)
     else:
