@@ -5,6 +5,13 @@ set -euo pipefail
 # so that all subsequent paths are robust to the caller's CWD.
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 ROOT_DIR="${SCRIPT_DIR}"
+PYTHON_BIN="${PYTHON_BIN:-$(command -v python3)}"
+cd "${ROOT_DIR}"
+
+if [[ -z "${PYTHON_BIN}" ]]; then
+  echo "Error: python3 is required but was not found in PATH." >&2
+  exit 1
+fi
 
 if [[ $# -lt 2 ]]; then
   echo "Usage: $(basename "$0") STUDY_ID LAYER_MS [ORGANISM]" >&2
@@ -25,11 +32,18 @@ case "${LAYER_MS}" in
     ;;
 esac
 
+for cmd in nextflow nf-test; do
+  if ! command -v "${cmd}" >/dev/null 2>&1; then
+    echo "Error: required command '${cmd}' not found in PATH." >&2
+    exit 1
+  fi
+done
+
 echo "=== PHASE 1: Fetch data ==="
-python3 "${ROOT_DIR}/data/ms/fetch_sample.py"
-python3 "${ROOT_DIR}/data/rna/fetch_sample.py"
-python3 "${ROOT_DIR}/data/idmap/build_idmap.py"
-pytest "${ROOT_DIR}/tests/test_phase1.py" -v --tb=short
+"${PYTHON_BIN}" "${ROOT_DIR}/data/ms/fetch_sample.py" --project-accession "${STUDY_ID}"
+"${PYTHON_BIN}" "${ROOT_DIR}/data/rna/fetch_sample.py"
+"${PYTHON_BIN}" "${ROOT_DIR}/data/idmap/build_idmap.py"
+"${PYTHON_BIN}" -m pytest "${ROOT_DIR}/tests/test_phase1.py" -v --tb=short
 
 echo "=== PHASE 2: Mass spec pipeline ==="
 (
@@ -40,12 +54,12 @@ nf-test test "${ROOT_DIR}/ms_pipeline/tests/" --profile docker,test
 
 echo "=== PHASE 3: RNA-seq pipeline ==="
 bash "${ROOT_DIR}/rna_pipeline/run_rnaseq.sh"
-python3 "${ROOT_DIR}/rna_pipeline/validate_rnaseq_output.py"
+"${PYTHON_BIN}" "${ROOT_DIR}/rna_pipeline/validate_rnaseq_output.py"
 bash "${ROOT_DIR}/rna_pipeline/run_diffabundance.sh"
-pytest "${ROOT_DIR}/tests/test_phase3.py" -v
+"${PYTHON_BIN}" -m pytest "${ROOT_DIR}/tests/test_phase3.py" -v
 
 echo "=== PHASE 4: Clean to time series matrices ==="
-python3 "${ROOT_DIR}/etl/clean_to_timeseries.py" \
+"${PYTHON_BIN}" "${ROOT_DIR}/etl/clean_to_timeseries.py" \
   --mode ms \
   --input "${ROOT_DIR}/results/ms/fold_changes.csv" \
   --idmap "${ROOT_DIR}/data/idmap/uniprot_to_ensembl.tsv" \
@@ -53,28 +67,28 @@ python3 "${ROOT_DIR}/etl/clean_to_timeseries.py" \
   --out_prefix "${ROOT_DIR}/results/clean/ms_${LAYER_MS}" \
   --study_type "${LAYER_MS}"
 
-python3 "${ROOT_DIR}/etl/clean_to_timeseries.py" \
+"${PYTHON_BIN}" "${ROOT_DIR}/etl/clean_to_timeseries.py" \
   --mode rna \
   --input "${ROOT_DIR}/results/rna/diffabundance/deseq2" \
   --idmap "${ROOT_DIR}/data/idmap/ensembl_to_uniprot.tsv" \
   --baseline T0 \
   --out_prefix "${ROOT_DIR}/results/clean/rna"
-pytest "${ROOT_DIR}/tests/test_phase4.py" -v
+"${PYTHON_BIN}" -m pytest "${ROOT_DIR}/tests/test_phase4.py" -v
 
 echo "=== PHASE 5: Upload to database ==="
-python3 "${ROOT_DIR}/etl/db_write.py" \
+"${PYTHON_BIN}" "${ROOT_DIR}/etl/db_write.py" \
   --lfc_matrix  "${ROOT_DIR}/results/clean/ms_${LAYER_MS}_logFC_matrix.csv" \
   --padj_matrix "${ROOT_DIR}/results/clean/ms_${LAYER_MS}_padj_matrix.csv" \
   --study_id    "${STUDY_ID}" \
   --layer       "${LAYER_MS}" \
   --organism    "${ORGANISM}"
 
-python3 "${ROOT_DIR}/etl/db_write.py" \
+"${PYTHON_BIN}" "${ROOT_DIR}/etl/db_write.py" \
   --lfc_matrix  "${ROOT_DIR}/results/clean/rna_logFC_matrix.csv" \
   --padj_matrix "${ROOT_DIR}/results/clean/rna_padj_matrix.csv" \
   --study_id    "${STUDY_ID}" \
   --layer       rna \
   --organism    "${ORGANISM}"
-pytest "${ROOT_DIR}/tests/test_phase5.py" -v
+"${PYTHON_BIN}" -m pytest "${ROOT_DIR}/tests/test_phase5.py" -v
 
 echo "=== ALL PHASES COMPLETE for study ${STUDY_ID} ==="
