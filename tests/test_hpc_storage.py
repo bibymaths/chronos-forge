@@ -205,6 +205,25 @@ class TestGenerateManifest:
         paths = [e[1] for e in entries]
         assert not any(".gitkeep" in p for p in paths)
 
+    def test_exclude_dir_matches_relative_path_only(self, tmp_path):
+        """exclude_dir should not accidentally skip files when a parent path segment matches."""
+        # Build a path like /tmp/pytest-xxx/results/PROJECT001/...
+        # The 'tmp' component is in the absolute path.
+        # With the old bug, --exclude-dir tmp would skip all files under /tmp/.
+        adir = _make_analysis_dir(tmp_path)
+        # Sanity: "tmp" is likely in tmp_path.parts (e.g. /tmp/pytest-of-runner/...)
+        assert any("tmp" in p.lower() for p in str(tmp_path).split("/"))
+        # With exclude_dirs={"tmp"} and the fix, no files should be skipped
+        # because 'tmp' is not a relative sub-directory of adir.
+        manifest, entries = gm.generate_manifest(adir, exclude_dirs={"tmp"})
+        assert len(entries) == 3  # same count as without exclusion
+
+    def test_exclude_dir_removes_matching_subdir(self, tmp_path):
+        adir = _make_analysis_dir(tmp_path)
+        manifest, entries = gm.generate_manifest(adir, exclude_dirs={"qc"})
+        paths = [e[1] for e in entries]
+        assert not any(p.startswith("qc/") or p == "qc" for p in paths)
+
     def test_project_id_inferred_from_path(self, tmp_path):
         adir = _make_analysis_dir(tmp_path)
         manifest, _ = gm.generate_manifest(adir, exclude_dirs=set())
@@ -300,11 +319,27 @@ class TestValidateResultsTree:
         _, failed = vrt.validate_analysis_dir(adir)
         assert failed > 0
 
+    def test_manifest_json_list_not_dict_fails(self, tmp_path):
+        adir = _make_compliant_dir(tmp_path)
+        (adir / "run_manifest.json").write_text("[1, 2, 3]")
+        _, failed = vrt.validate_analysis_dir(adir)
+        assert failed > 0
+
     def test_invalid_provenance_yaml_fails(self, tmp_path):
         adir = _make_compliant_dir(tmp_path)
         (adir / "provenance.yaml").write_text(": invalid: yaml: [")
         _, failed = vrt.validate_analysis_dir(adir)
         assert failed > 0
+
+    def test_checksums_file_blank_lines_only_fails(self, tmp_path):
+        adir = _make_compliant_dir(tmp_path)
+        # Write a checksums file that has the header comments but only blank data lines
+        (adir / "checksums.sha256").write_text(
+            "# SHA-256 checksums\n# Generated: 2024-01-01\n\n  \n"
+        )
+        results = vrt.check_checksums_file(adir)
+        failures = [r for r in results if not r.passed]
+        assert failures
 
     def test_directory_naming_valid(self, tmp_path):
         adir = _make_compliant_dir(tmp_path)
@@ -464,6 +499,14 @@ class TestCollectProvenance:
         cp.update_analysis_registry(registry, records)
         reloaded = cp._read_registry(registry)
         assert len(reloaded) == 1
+
+    def test_non_dict_provenance_is_skipped(self, tmp_path):
+        prov_file = tmp_path / "results" / "P001" / "D001" / "A001" / "v1.0.0" / "provenance.yaml"
+        prov_file.parent.mkdir(parents=True, exist_ok=True)
+        # Write a YAML list instead of a mapping
+        prov_file.write_text("- item1\n- item2\n")
+        records = cp.collect_all_provenance(tmp_path / "results" / "P001")
+        assert len(records) == 0
 
 
 # ═══════════════════════════════════════════════════════════════════════════

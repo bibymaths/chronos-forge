@@ -74,10 +74,19 @@ def _registry_key(row: dict) -> tuple:
 
 def _load_provenance(prov_file: Path) -> dict | None:
     try:
-        return yaml.safe_load(prov_file.read_text())
+        data = yaml.safe_load(prov_file.read_text())
     except (yaml.YAMLError, OSError) as exc:
         print(f"  WARNING: Could not parse {prov_file}: {exc}", file=sys.stderr)
         return None
+
+    if not isinstance(data, dict):
+        print(
+            f"  WARNING: Skipping {prov_file}: provenance content must be a YAML mapping",
+            file=sys.stderr,
+        )
+        return None
+
+    return data
 
 
 def collect_all_provenance(project_dir: Path) -> list[dict]:

@@ -81,13 +81,13 @@ def generate_manifest(
     for fpath in sorted(analysis_dir.rglob("*")):
         if not fpath.is_file():
             continue
-        # Skip excluded directories
-        if any(part in exclude_dirs for part in fpath.parts):
+        rel = fpath.relative_to(analysis_dir)
+        # Skip excluded directories (match against relative path components only)
+        if any(part in exclude_dirs for part in rel.parts):
             continue
         # Skip .gitkeep placeholders
         if fpath.name == ".gitkeep":
             continue
-        rel = fpath.relative_to(analysis_dir)
         if rel.name in _ALWAYS_EXCLUDE:
             continue
 
@@ -164,8 +164,9 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument(
         "--output",
         default=None,
-        help="Path for the manifest JSON output. "
-             "Defaults to <analysis-dir>/run_manifest.json and also writes to manifests/<project>/",
+        help="Optional path for an additional copy of the manifest JSON. "
+             "The manifest is always written to <analysis-dir>/run_manifest.json. "
+             "Use this to also save a copy in manifests/<project>/ if desired.",
     )
     parser.add_argument(
         "--exclude-dir",

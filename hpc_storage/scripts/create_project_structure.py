@@ -15,7 +15,7 @@ Usage
         --version v1.0.0 \\
         --base-dir /path/to/hpc_storage
 
-    # Dry-run (default) — print what would be created without touching disk
+    # Dry-run (print what would be created without touching disk)
     python create_project_structure.py --project P001 --dataset D001 \\
         --analysis A001 --version v1.0.0 --dry-run
 

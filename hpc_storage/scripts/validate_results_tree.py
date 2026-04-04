@@ -24,9 +24,9 @@ Usage
     python validate_results_tree.py \\
         --results-root results/PROJECT001/DATASET001/ANALYSIS001/v1.0.0
 
-    # Scan all analyses under a project tree
+    # Scan all analyses under a project tree (recursive by default)
     python validate_results_tree.py \\
-        --project-dir results/PROJECT001 --recursive
+        --project-dir results/PROJECT001
 
     # Exit with non-zero code on any failure (useful for CI)
     python validate_results_tree.py \\
@@ -226,6 +226,9 @@ def check_manifest_json(path: Path) -> list[CheckResult]:
     except json.JSONDecodeError as exc:
         return [_fail(f"run_manifest.json is not valid JSON: {exc}")]
 
+    if not isinstance(data, dict):
+        return [_fail("run_manifest.json top-level must be a JSON object (mapping).")]
+
     for key in MANIFEST_REQUIRED_KEYS:
         if key in data:
             results.append(_ok(f"run_manifest.json key '{key}' present."))
@@ -249,7 +252,10 @@ def check_checksums_file(path: Path) -> list[CheckResult]:
     if not chk_file.is_file():
         return [_fail("checksums.sha256 not found.")]
 
-    lines = [ln for ln in chk_file.read_text().splitlines() if not ln.startswith("#")]
+    lines = [
+        ln for ln in chk_file.read_text().splitlines()
+        if ln.strip() and not ln.startswith("#")
+    ]
     if lines:
         results.append(_ok(f"checksums.sha256 contains {len(lines)} checksum entry(ies)."))
     else:

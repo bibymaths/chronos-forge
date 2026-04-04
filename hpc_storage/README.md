@@ -76,7 +76,10 @@ python scripts/create_project_structure.py \
 python scripts/register_dataset.py \
     --dataset-id DATASET001 \
     --project-id PROJECT001 \
-    --raw-file /path/to/raw_archive/PROJECT001/DATASET001/*.raw
+    --sample-id HeLa_T0_rep1 \
+    --condition T0 \
+    --replicate 1 \
+    --raw-file /path/to/raw_archive/PROJECT001/DATASET001/file.raw
 
 # 3. After a pipeline run, generate a manifest + checksums
 python scripts/generate_manifest.py \

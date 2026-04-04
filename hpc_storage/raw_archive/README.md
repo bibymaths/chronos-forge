@@ -14,8 +14,9 @@ data vault.
   chmod -R a-w raw_archive/PROJECT001/DATASET001/
   ```
 - Register every file in `metadata/dataset_registry.csv` before processing.
-- Generate and store per-file SHA-256 checksums on ingest using
-  `scripts/generate_manifest.py --mode ingest`.
+- Generate and store per-file SHA-256 checksum sidecars on ingest for every
+  raw file (for example, `<raw_filename>.raw.sha256`). Use `sha256sum` directly
+  or `scripts/generate_manifest.py` on the raw_archive directory after ingest.
 - Never symlink from `processing/` into `raw_archive/`; always copy or pass
   absolute paths.
 

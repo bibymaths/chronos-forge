@@ -23,7 +23,7 @@ Safety
 ------
 - Refuses to delete anything outside the --processing-dir path.
 - Refuses to delete directories that contain a 'PROTECTED' sentinel file.
-- Refuses to run without --force (dry-run by default).
+- Refuses to delete without --force (dry-run by default).
 - Prints a summary of what was (or would be) deleted.
 """
 
