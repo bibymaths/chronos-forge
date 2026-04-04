@@ -192,8 +192,8 @@ def main() -> int:
 
     deleted, failed = delete_targets(all_targets, processing_dir, dry_run)
 
-    print(f"\nSummary: {deleted} deleted, {failed} failed, "
-          f"{len(all_targets) - deleted - failed} skipped.")
+    skipped = len(all_targets) - deleted - failed
+    print(f"\nSummary: {deleted} deleted, {failed} failed, {skipped} skipped.")
     return 0 if failed == 0 else 1
 
 

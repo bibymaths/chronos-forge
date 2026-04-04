@@ -1,4 +1,4 @@
-#!/usr/bin/env env bash
+#!/usr/bin/env bash
 # cleanup_scratch.sh
 # ~~~~~~~~~~~~~~~~~~
 # Purge contents of processing/scratch/ and processing/staging/.
@@ -43,7 +43,8 @@ while [[ $# -gt 0 ]]; do
             shift
             ;;
         -h|--help)
-            head -25 "$0" | grep '^#' | sed 's/^# \{0,2\}//'
+            # Print the comment block at the top of the script (first 24 comment lines)
+            grep '^#' "$0" | head -24 | sed 's/^# \{0,2\}//'
             exit 0
             ;;
         *)
