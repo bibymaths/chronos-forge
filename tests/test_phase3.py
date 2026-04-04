@@ -34,6 +34,8 @@ def test_run_rnaseq_script_contents():
     assert "--aligner star_salmon" in text
     assert 'GENOME="GRCh38"' in text
     assert 'results/rna/rnaseq"' in text
+    assert "--genome" in text
+    assert "--outdir" in text
     assert "-resume" in text
 
 
@@ -242,4 +244,5 @@ def test_run_diffabundance_script_contents():
     assert "--deseq2_vst true" in text
     assert "--study_type rnaseq" in text
     assert "data/rna/contrasts.csv" in text
+    assert "--contrasts" in text
     assert "-resume" in text

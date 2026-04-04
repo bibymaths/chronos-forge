@@ -42,17 +42,52 @@ SKIP_PHASES=""
 
 # ── Argument parsing ─────────────────────────────────────────────────────────
 usage() {
-    grep '^#' "$0" | head -30 | sed 's/^# \{0,2\}//'
+    cat <<'EOF'
+run_pipeline.sh
+~~~~~~~~~~~~~~~
+End-to-end orchestration script for chronos-forge (Phases 1–5).
+
+Usage:
+  bash run_pipeline.sh --study-id <ID> --layer <protein|phospho> [OPTIONS]
+
+Required arguments:
+  --study-id   PRIDE/GEO accession or internal study identifier (e.g. PXD028735)
+  --layer      MS quantification layer: protein or phospho
+
+Optional arguments:
+  --organism   Species name (default: "Homo sapiens")
+  --dry-run    Print commands that would be executed without running them
+  --skip-phases PHASES  Comma-separated list of phases to skip, e.g. "1,3"
+  --help       Show this help text and exit
+
+Example:
+  bash run_pipeline.sh --study-id PXD028735 --layer protein
+  bash run_pipeline.sh --study-id PXD028735 --layer phospho --organism "Mus musculus"
+  bash run_pipeline.sh --study-id PXD028735 --layer protein --dry-run
+
+Environment variables:
+  PYTHON_BIN     Python executable to use (default: python3 from PATH)
+  PROJECT_ROOT   Override repository root detection
+  LOG_DIR        Where to write the orchestration log (default: $ROOT_DIR/logs)
+EOF
     exit 0
+}
+
+require_option_value() {
+    if [[ $# -lt 2 || -z "${2:-}" ]]; then
+        echo "ERROR: Missing value for $1" >&2
+        echo "Run with --help for usage." >&2
+        exit 1
+    fi
 }
 
 while [[ $# -gt 0 ]]; do
     case "$1" in
-        --study-id)    STUDY_ID="$2";    shift 2 ;;
-        --layer)       LAYER_MS="$2";    shift 2 ;;
-        --organism)    ORGANISM="$2";    shift 2 ;;
-        --dry-run)     DRY_RUN=1;        shift   ;;
-        --skip-phases) SKIP_PHASES="$2"; shift 2 ;;
+        --study-id)    require_option_value "$@"; STUDY_ID="$2";    shift 2 ;;
+        --layer)       require_option_value "$@"; LAYER_MS="$2";    shift 2 ;;
+        --organism)    require_option_value "$@"; ORGANISM="$2";    shift 2 ;;
+        --dry-run)     DRY_RUN=1;                 shift   ;;
+        --skip-phases) require_option_value "$@"; SKIP_PHASES="$2"; shift 2 ;;
         -h|--help)     usage ;;
         *)
             echo "ERROR: Unknown argument: $1" >&2

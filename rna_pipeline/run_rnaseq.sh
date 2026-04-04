@@ -42,16 +42,69 @@ PROFILE="docker"
 DRY_RUN=0
 
 usage() {
-    grep '^#' "$0" | head -35 | sed 's/^# \{0,2\}//'
+    cat <<'EOF'
+run_rnaseq.sh
+~~~~~~~~~~~~~
+Run nf-core/rnaseq on Phase 1 RNA-seq data.
+
+Key outputs used downstream:
+  results/rna/rnaseq/star_salmon/salmon.merged.gene_counts.tsv
+  results/rna/rnaseq/star_salmon/salmon.merged.gene_tpm.tsv
+  results/rna/rnaseq/multiqc/multiqc_data/multiqc_general_stats.txt
+
+Usage:
+  bash rna_pipeline/run_rnaseq.sh [OPTIONS]
+
+Required arguments:
+  (none — defaults use project-relative paths)
+
+Optional arguments:
+  --input PATH        Path to nf-core samplesheet CSV (default: data/rna/samplesheet.csv)
+  --outdir PATH       Output directory (default: results/rna/rnaseq)
+  --genome GENOME     Reference genome (default: GRCh38)
+  --profile PROFILE   Nextflow profile (default: docker)
+  --dry-run           Print the Nextflow command without executing it
+  --help              Show this help text and exit
+
+Environment variables:
+  PROJECT_ROOT  Override repository root detection
+
+Example:
+  bash rna_pipeline/run_rnaseq.sh
+  bash rna_pipeline/run_rnaseq.sh --input data/rna/samplesheet.csv --outdir results/rna/rnaseq
+  bash rna_pipeline/run_rnaseq.sh --dry-run
+EOF
     exit 0
+}
+
+missing_option_value() {
+    echo "ERROR: Option $1 requires a value." >&2
+    echo "Run with --help for usage." >&2
+    exit 1
 }
 
 while [[ $# -gt 0 ]]; do
     case "$1" in
-        --input)    INPUT="$2";   shift 2 ;;
-        --outdir)   OUTDIR="$2";  shift 2 ;;
-        --genome)   GENOME="$2";  shift 2 ;;
-        --profile)  PROFILE="$2"; shift 2 ;;
+        --input)
+            [[ $# -ge 2 && "${2:-}" != --* ]] || missing_option_value "$1"
+            INPUT="$2"
+            shift 2
+            ;;
+        --outdir)
+            [[ $# -ge 2 && "${2:-}" != --* ]] || missing_option_value "$1"
+            OUTDIR="$2"
+            shift 2
+            ;;
+        --genome)
+            [[ $# -ge 2 && "${2:-}" != --* ]] || missing_option_value "$1"
+            GENOME="$2"
+            shift 2
+            ;;
+        --profile)
+            [[ $# -ge 2 && "${2:-}" != --* ]] || missing_option_value "$1"
+            PROFILE="$2"
+            shift 2
+            ;;
         --dry-run)  DRY_RUN=1;    shift   ;;
         -h|--help)  usage ;;
         *)

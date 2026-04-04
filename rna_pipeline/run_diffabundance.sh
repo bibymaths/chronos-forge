@@ -42,17 +42,56 @@ PROFILE="docker"
 DRY_RUN=0
 
 usage() {
-    grep '^#' "$0" | head -35 | sed 's/^# \{0,2\}//'
+    cat <<'EOF'
+run_diffabundance.sh
+~~~~~~~~~~~~~~~~~~~~
+Run nf-core/differentialabundance on rnaseq gene counts.
+
+Key outputs:
+  results/rna/diffabundance/deseq2/
+
+Usage:
+  bash rna_pipeline/run_diffabundance.sh [OPTIONS]
+
+Required arguments:
+  (none — defaults use project-relative paths)
+
+Optional arguments:
+  --input PATH       Path to nf-core samplesheet CSV (default: data/rna/samplesheet.csv)
+  --matrix PATH      Path to gene count matrix TSV (default: results/rna/rnaseq/star_salmon/salmon.merged.gene_counts.tsv)
+  --contrasts PATH   Path to contrasts CSV (default: data/rna/contrasts.csv)
+  --outdir PATH      Output directory (default: results/rna/diffabundance)
+  --profile PROFILE  Nextflow profile (default: docker)
+  --dry-run          Print the Nextflow command without executing it
+  --help             Show this help text and exit
+
+Environment variables:
+  PROJECT_ROOT  Override repository root detection
+
+Example:
+  bash rna_pipeline/run_diffabundance.sh
+  bash rna_pipeline/run_diffabundance.sh --outdir results/rna/diffabundance_v2
+  bash rna_pipeline/run_diffabundance.sh --dry-run
+EOF
     exit 0
+}
+
+require_option_value() {
+    local option="$1"
+    if [[ $# -lt 2 || -z "${2:-}" || "${2:-}" == --* ]]; then
+        echo "ERROR: Option ${option} requires a value." >&2
+        echo "Run with --help for usage." >&2
+        exit 1
+    fi
 }
 
 while [[ $# -gt 0 ]]; do
     case "$1" in
-        --input)      INPUT="$2";     shift 2 ;;
-        --matrix)     MATRIX="$2";    shift 2 ;;
-        --contrasts)  CONTRASTS="$2"; shift 2 ;;
-        --outdir)     OUTDIR="$2";    shift 2 ;;
-        --profile)    PROFILE="$2";   shift 2 ;;
+        --input)      require_option_value "$1" "${2-}"; INPUT="$2";     shift 2 ;;
+        --matrix)     require_option_value "$1" "${2-}"; MATRIX="$2";    shift 2 ;;
+        --contrasts)  require_option_value "$1" "${2-}"; CONTRASTS="$2"; shift 2 ;;
+        --outdir)     require_option_value "$1" "${2-}"; OUTDIR="$2";    shift 2 ;;
+        --profile)    require_option_value "$1" "${2-}"; PROFILE="$2";   shift 2 ;;
         --dry-run)    DRY_RUN=1;      shift   ;;
         -h|--help)    usage ;;
         *)
