@@ -38,4 +38,26 @@ tree.write('mqpar_run.xml')
 "
     maxquant mqpar_run.xml
     """
+
+    stub:
+    """
+    mkdir -p combined/txt
+
+    cat > combined/txt/evidence.txt <<'EOF'
+id	Sequence	Raw file
+1	PEPTIDEK	file1.raw
+EOF
+
+    cat > combined/txt/proteinGroups.txt <<'EOF'
+Protein IDs	Gene names
+TEST_PROTEIN_1	TEST1
+EOF
+
+    if [ '${params.phospho}' = 'true' ]; then
+        cat > 'combined/txt/Phospho (STY)Sites.txt' <<'EOF'
+id	Protein
+1	TEST_PROTEIN_1
+EOF
+    fi
+    """
 }

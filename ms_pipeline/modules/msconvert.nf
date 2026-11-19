@@ -12,4 +12,9 @@ process MSCONVERT {
     msconvert ${raw_file} --mzML --filter "peakPicking true 1-" \
         --filter "zeroSamples removeExtra" -o .
     """
+    
+    stub:
+    """
+    echo 'SYNTHETIC_MZML_STUB' > "${raw_file.baseName}.mzML"
+    """
 }

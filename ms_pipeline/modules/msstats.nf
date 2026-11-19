@@ -17,6 +17,10 @@ process MSSTATS_FORMAT {
         "${evidence}" "${protein_groups}" "${annotation}" \
         ${phospho_arg} "msstats_input.rds"
     """
+    stub:
+    """
+    echo 'STUB_ONLY_NOT_A_VALID_RDS' > msstats_input.rds
+    """
 }
 
 process MSSTATS_COMPARE {
@@ -34,5 +38,14 @@ process MSSTATS_COMPARE {
     """
     Rscript "${projectDir}/bin/msstats_compare.R" \
         "${rds}" "${contrasts}" "fold_changes.csv"
+    """
+
+    stub:
+    """
+    cat > fold_changes.csv <<'EOF'
+ProteinName,Label,logFC,adj.pvalue,issue
+TEST_PROTEIN_1,T60_vs_T0,1.0,0.01,
+TEST_PROTEIN_2,T60_vs_T0,-0.4,0.20,
+EOF
     """
 }
