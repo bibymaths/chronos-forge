@@ -58,3 +58,20 @@ jobs:
           nf-test test \
             ms_pipeline/tests/test_ms_pipeline.nf.test \
             --ci --verbose
+
+      - name: Set up uv for downstream integration
+        uses: astral-sh/setup-uv@v7
+        with:
+          enable-cache: true
+
+      - name: Install Python 3.12
+        run: uv python install 3.12
+
+      - name: Synchronize locked dependencies
+        run: uv sync --locked --python 3.12
+
+      - name: Test MS to ETL to local ingestion
+        run: |
+          uv run --locked python -m pytest \
+            integration_tests/test_ms_to_ingest.py \
+            -v --tb=short
