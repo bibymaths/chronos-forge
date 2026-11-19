@@ -10,7 +10,7 @@ process MAXQUANT {
 
     output:
     path "combined/txt/evidence.txt",              emit: evidence
-    path "combined/txt/Phospho (STY)Sites.txt",    emit: phospho, optional: true
+    path "combined/txt/Phospho (STY)Sites.txt",    emit: phospho
     path "combined/txt/proteinGroups.txt",          emit: protein_groups
 
     script:

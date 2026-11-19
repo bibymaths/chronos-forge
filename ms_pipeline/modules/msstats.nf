@@ -5,13 +5,13 @@ process MSSTATS_FORMAT {
     path evidence
     path protein_groups
     path annotation
-    path phospho, optional: true
+    path phospho
 
     output:
     path "msstats_input.rds", emit: rds
 
     script:
-    def phospho_arg = phospho ? "\"${phospho}\"" : ''
+    def phospho_arg = phospho ? "\"${phospho[0]}\"" : '""'
     """
     Rscript "${projectDir}/bin/msstats_format.R" \
         "${evidence}" "${protein_groups}" "${annotation}" \

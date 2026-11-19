@@ -219,3 +219,8 @@ cython_debug/
 marimo/_static/
 marimo/_lsp/
 __marimo__/
+ms_pipeline/tests/fixtures/ms/human_small.fasta
+ms_pipeline/tests/fixtures/ms/file4.raw
+ms_pipeline/tests/fixtures/ms/file3.raw
+ms_pipeline/tests/fixtures/ms/file2.raw
+ms_pipeline/tests/fixtures/ms/file1.raw
