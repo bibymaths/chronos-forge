@@ -9,8 +9,8 @@ process MAXQUANT {
     path mqpar_template
 
     output:
-    path "combined/txt/evidence.txt",              emit: evidence
-    path "combined/txt/Phospho (STY)Sites.txt",    emit: phospho
+    path "combined/txt/evidence.txt",               emit: evidence
+    path "combined/txt/Phospho (STY)Sites.txt",     emit: phospho, optional: true
     path "combined/txt/proteinGroups.txt",          emit: protein_groups
 
     script:

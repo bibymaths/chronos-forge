@@ -59,7 +59,7 @@ workflow {
         MAXQUANT.out.evidence,
         MAXQUANT.out.protein_groups,
         params.annotation,
-        MAXQUANT.out.phospho
+        MAXQUANT.out.phospho.toList()
     )
 
     // Step 7: Run MSstats group comparison → fold_changes.csv

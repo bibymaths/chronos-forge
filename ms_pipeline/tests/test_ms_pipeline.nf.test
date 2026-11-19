@@ -1,31 +1,60 @@
 nextflow_pipeline {
-    name    "MS pipeline produces fold_changes.csv"
-    script  "../main.nf"
-    config  "../nextflow.config"
-    profile "docker,test"
-}
+    name "ChronosForge MS pipeline integration"
+    script "../main.nf"
+    config "../nextflow.config"
+    profile "test,integration_test"
+    options "-stub-run"
 
-test("MS pipeline produces fold_changes.csv") {
-    when {
-        params {
-            raw_dir = "${baseDir}/../../data/ms"
-            outdir  = "${outputDir}"
+    test("MS pipeline produces synthetic fold changes") {
+        when {
+            params {
+                raw_dir = "${moduleTestDir}/fixtures/ms"
+                fasta = "${moduleTestDir}/fixtures/ms/human_small.fasta"
+                annotation = "${moduleTestDir}/fixtures/ms/annotation.csv"
+                contrasts = "${moduleTestDir}/fixtures/ms/contrasts.csv"
+                outdir = "${outputDir}"
+                phospho = true
+            }
+        }
+
+        then {
+            assert workflow.success
+            assert workflow.trace.tasks().size() == 16
+            assert workflow.trace.failed().size() == 0
+
+            def csv = path("${outputDir}/ms/fold_changes.csv")
+            assert csv.exists()
+
+            def lines = csv.readLines()
+            assert lines.size() == 3
+            assert lines[0] == "ProteinName,Label,logFC,adj.pvalue,issue"
+            assert lines[1].contains("TEST_PROTEIN_1")
+            assert lines[2].contains("TEST_PROTEIN_2")
         }
     }
-    then {
-        // Skip when no .raw files are available (mirrors Phase 1 checksum skip)
-        def rawDataDir = new File("${baseDir}/../../data/ms")
-        def hasRawFiles = rawDataDir.exists() && rawDataDir.isDirectory() &&
-            rawDataDir.listFiles()?.any { it.name.toLowerCase().endsWith(".raw") }
-        if (!hasRawFiles) {
-            println "Skipping MS pipeline nf-test: no .raw files found in ${rawDataDir.canonicalPath}"
-            return
+
+    test("MS pipeline works without phosphosite output") {
+        when {
+            params {
+                raw_dir = "${moduleTestDir}/fixtures/ms"
+                fasta = "${moduleTestDir}/fixtures/ms/human_small.fasta"
+                annotation = "${moduleTestDir}/fixtures/ms/annotation.csv"
+                contrasts = "${moduleTestDir}/fixtures/ms/contrasts.csv"
+                outdir = "${outputDir}"
+                phospho = false
+            }
         }
-        assert path("${outputDir}/ms/fold_changes.csv").exists()
-        assert path("${outputDir}/ms/fold_changes.csv").readLines().size() > 1
-        def cols = path("${outputDir}/ms/fold_changes.csv").readLines()[0]
-        assert cols.contains("ProteinName")
-        assert cols.contains("logFC")
-        assert cols.contains("adj.pvalue")
+
+        then {
+            assert workflow.success
+            assert workflow.trace.failed().size() == 0
+            assert workflow.trace.tasks().size() == 16
+
+            def csv = path("${outputDir}/ms/fold_changes.csv")
+            assert csv.exists()
+            assert csv.readLines().size() == 3
+            assert csv.readLines()[0] ==
+                "ProteinName,Label,logFC,adj.pvalue,issue"
+        }
     }
 }

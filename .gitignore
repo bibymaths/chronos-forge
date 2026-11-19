@@ -224,3 +224,6 @@ ms_pipeline/tests/fixtures/ms/file4.raw
 ms_pipeline/tests/fixtures/ms/file3.raw
 ms_pipeline/tests/fixtures/ms/file2.raw
 ms_pipeline/tests/fixtures/ms/file1.raw
+
+# nf-test execution artifacts
+.nf-test/
