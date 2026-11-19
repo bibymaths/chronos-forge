@@ -1,31 +1,60 @@
-name: End-to-End Pipeline Test
-on: [push, pull_request]
+name: ChronosForge CI
+
+on:
+  push:
+  pull_request:
+
 permissions:
   contents: read
+
 jobs:
-  e2e:
+  python-tests:
+    name: Python regression tests
     runs-on: ubuntu-latest
+
     steps:
       - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
+
+      - name: Set up uv
+        uses: astral-sh/setup-uv@v7
         with:
-          python-version: '3.11'
-      - name: Install deps
-        run: pip install -r requirements.txt
-      - name: Install Nextflow + nf-test
+          enable-cache: true
+
+      - name: Install Python 3.12
+        run: uv python install 3.12
+
+      - name: Synchronize locked dependencies
+        run: uv sync --locked --python 3.12
+
+      - name: Run Python tests
+        run: uv run --locked python -m pytest tests/ -q
+
+  ms-integration:
+    name: MS Nextflow integration (stub)
+    runs-on: ubuntu-latest
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install Nextflow
+        uses: nf-core/setup-nextflow@v3
+        with:
+          version: '26.04.0'
+          java-version: '21'
+
+      - name: Install nf-test
+        uses: nf-core/setup-nf-test@v1
+        with:
+          version: '0.9.5'
+
+      - name: Verify synthetic fixtures
         run: |
-          set -e
-          mkdir -p "$HOME/.local/bin"
-          curl -s https://get.nextflow.io | bash
-          mv nextflow "$HOME/.local/bin/"
-          export PATH="$HOME/.local/bin:$PATH"
-          curl -fsSL https://code.askimed.com/install/nf-test | bash
-      - name: Phase 1 - data fetch + checksums
-        run: pytest tests/test_phase1.py -v
-      - name: Phase 4 - ETL with fixture data
-        run: pytest tests/test_phase4.py -v
-        # Uses pre-downloaded fixture CSVs in tests/fixtures/
-      - name: Phase 5 - study directory ingestion
-        run: pytest tests/test_phase5.py -v
-      - name: db_write - matrix upload (local + HTTP mock)
-        run: pytest tests/test_db_write.py -v
+          test -f ms_pipeline/tests/fixtures/ms/file1.raw
+          test -f ms_pipeline/tests/fixtures/ms/file4.raw
+          test -f ms_pipeline/tests/fixtures/ms/human_small.fasta
+
+      - name: Run both MS integration tests
+        run: |
+          nf-test test \
+            ms_pipeline/tests/test_ms_pipeline.nf.test \
+            --ci --verbose
