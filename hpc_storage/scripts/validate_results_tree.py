@@ -45,6 +45,11 @@ from typing import NamedTuple
 
 import yaml  # PyYAML
 
+try:
+    from .verify_release_integrity import verify_release_integrity
+except ImportError:
+    from verify_release_integrity import verify_release_integrity
+
 
 # ── Constants ─────────────────────────────────────────────────────────────────
 
@@ -265,6 +270,22 @@ def check_checksums_file(path: Path) -> list[CheckResult]:
     return results
 
 
+
+def check_release_integrity(path: Path) -> list[CheckResult]:
+    """Verify file content and manifest completeness."""
+    problems = verify_release_integrity(path)
+
+    if problems:
+        return [
+            _fail(f"Release integrity: {problem}")
+            for problem in problems
+        ]
+
+    return [
+        _ok("All release files match the SHA-256 manifest.")
+    ]
+
+
 def check_no_scratch_files(path: Path) -> list[CheckResult]:
     """Ensure no temp/scratch files are mixed into the results tree."""
     results: list[CheckResult] = []
@@ -297,6 +318,7 @@ def validate_analysis_dir(path: Path) -> tuple[int, int]:
     all_results += check_provenance_yaml(path)
     all_results += check_manifest_json(path)
     all_results += check_checksums_file(path)
+    all_results += check_release_integrity(path)
     all_results += check_no_scratch_files(path)
 
     passed = sum(1 for r in all_results if r.passed)

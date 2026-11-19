@@ -261,18 +261,30 @@ def _make_compliant_dir(base: Path, status: str = "FINALIZED") -> Path:
     }
     (adir / "provenance.yaml").write_text(yaml.dump(prov))
 
-    manifest = {
-        "schema_version": "1.0",
-        "project_id": "PROJECT001",
-        "dataset_id": "DATASET001",
-        "analysis_id": "ANALYSIS001",
-        "pipeline_version": "v1.0.0",
-        "analysis_directory": str(adir),
-        "files": [{"path": "tables/data.tsv", "sha256": "a" * 64, "size_bytes": 10}],
-    }
-    (adir / "run_manifest.json").write_text(json.dumps(manifest))
-    (adir / "checksums.sha256").write_text("a" * 64 + "  tables/data.tsv\n")
-    (adir / "config_used.yaml").write_text("pipeline_version: v1.0.0\n")
+
+    # Create a real result file.
+    (adir / "tables" / "data.tsv").write_text(
+        "feature\tvalue\nP12345\t1.0\n"
+    )
+
+    # Write configuration before generating checksums.
+    (adir / "config_used.yaml").write_text(
+        "pipeline_version: v1.0.0\n"
+    )
+
+    # Generate real hashes, sizes, and file-count totals.
+    manifest, entries = gm.generate_manifest(
+        adir, exclude_dirs=set()
+    )
+
+    (adir / "run_manifest.json").write_text(
+        json.dumps(manifest, indent=2)
+    )
+
+    gm.write_checksums_file(
+        adir / "checksums.sha256", entries
+    )
+
     return adir
 
 
