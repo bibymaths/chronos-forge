@@ -34,7 +34,7 @@ set -euo pipefail
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 ROOT_DIR="${PROJECT_ROOT:-$(cd "${SCRIPT_DIR}/.." && pwd)}"
 
-INPUT="${ROOT_DIR}/data/rna/samplesheet.csv"
+INPUT="${ROOT_DIR}/data/rna/differential_samplesheet.csv"
 MATRIX="${ROOT_DIR}/results/rna/rnaseq/star_salmon/salmon.merged.gene_counts.tsv"
 CONTRASTS="${ROOT_DIR}/data/rna/contrasts.csv"
 OUTDIR="${ROOT_DIR}/results/rna/diffabundance"

@@ -75,3 +75,9 @@ jobs:
           uv run --locked python -m pytest \
             integration_tests/test_ms_to_ingest.py \
             -v --tb=short
+
+      - name: RNA QC to ETL to ingestion
+        run: |
+          uv run --locked python -m pytest \
+            integration_tests/test_rna_to_ingest.py \
+            -v --tb=short
