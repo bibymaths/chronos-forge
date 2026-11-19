@@ -81,3 +81,9 @@ jobs:
           uv run --locked python -m pytest \
             integration_tests/test_rna_to_ingest.py \
             -v --tb=short
+
+      - name: Combined MS and RNA study integration
+        run: |
+          uv run --locked python -m pytest \
+            integration_tests/test_combined_study.py \
+            -v --tb=short
