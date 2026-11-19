@@ -87,3 +87,9 @@ jobs:
           uv run --locked python -m pytest \
             integration_tests/test_combined_study.py \
             -v --tb=short
+
+      - name: HPC storage and provenance integration
+        run: |
+          uv run --locked python -m pytest \
+            integration_tests/test_hpc_release.py \
+            -v --tb=short
