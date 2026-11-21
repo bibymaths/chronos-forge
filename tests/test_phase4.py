@@ -19,7 +19,8 @@ IDMAP_PATH = ROOT / "data" / "idmap" / "ensembl_to_uniprot.tsv"
 
 import sys
 sys.path.insert(0, str(ROOT))
-from etl.clean_to_timeseries import ms_to_matrix, rna_to_matrix
+from apps.api.contracts.layers import ContractError
+from etl.clean_to_timeseries import ms_to_matrix, parse_time_value, rna_to_matrix
 
 
 @pytest.fixture()
@@ -67,14 +68,15 @@ def rna_contrast_dir(tmp_path):
 def ms_matrices(ms_csv, tmp_path):
     """Run ms_to_matrix and return (lfc, paj) DataFrames."""
     prefix = str(tmp_path / "ms_out")
-    lfc, paj = ms_to_matrix(
-        csv_path=str(ms_csv),
-        idmap_path=str(IDMAP_PATH),
-        baseline="T0",
-        out_prefix=prefix,
-        study_type="protein",
-    )
-    return lfc, paj
+    with pytest.warns(UserWarning, match="ignored"):
+        b = ms_to_matrix(
+            csv_path=str(ms_csv),
+            idmap_path=str(IDMAP_PATH),
+            baseline="T0",
+            out_prefix=prefix,
+            study_type="protein",
+        )
+    return b.lfc, b.padj
 
 
 @pytest.fixture()
@@ -154,8 +156,111 @@ def test_ms_bad_csv_raises(tmp_path):
     with pytest.raises(ValueError):
         ms_to_matrix(
             csv_path=str(bad),
-            idmap_path=str(IDMAP_PATH),
             baseline="T0",
             out_prefix=prefix,
             study_type="protein",
         )
+
+
+# ── three-layer protein bundle tests ─────────────────────────────────
+
+
+def _write_ms(tmp_path, rows):
+    p = tmp_path / "fc.csv"
+    pd.DataFrame(rows).to_csv(p, index=False)
+    return p
+
+
+def _row(prot, label, lfc=1.0, padj=0.01, issue=""):
+    return {"ProteinName": prot, "Label": label, "logFC": lfc, "adj.pvalue": padj, "issue": issue}
+
+
+def test_ms_writes_four_sidecars(ms_csv, tmp_path):
+    import json
+
+    prefix = tmp_path / "out" / "ms"
+    ms_to_matrix(str(ms_csv), baseline="T0", out_prefix=str(prefix))
+    for suffix in ("_logFC_matrix.csv", "_padj_matrix.csv", "_feature_metadata.tsv", "_layer.json"):
+        assert Path(f"{prefix}{suffix}").is_file(), suffix
+    assert json.loads(Path(f"{prefix}_layer.json").read_text())["layer_id"] == "protein"
+
+
+def test_ms_phospho_study_type_rejected(ms_csv, tmp_path):
+    with pytest.raises(ValueError, match="protein-level MSstats output cannot be a phospho layer"):
+        ms_to_matrix(str(ms_csv), study_type="phospho", out_prefix=str(tmp_path / "x"))
+
+
+def test_ms_duplicate_rows_rejected(tmp_path):
+    p = _write_ms(tmp_path, [_row("P1", "T60_vs_T0"), _row("P1", "T60_vs_T0", lfc=2.0)])
+    with pytest.raises(ValueError, match="Duplicate"):
+        ms_to_matrix(str(p))
+
+
+def test_timepoints_numeric_order(tmp_path):
+    p = _write_ms(tmp_path, [_row("P1", f"T{t}_vs_T0") for t in (120, 30, 60)])
+    b = ms_to_matrix(str(p))
+    assert list(b.lfc.columns) == ["logFC_T0", "logFC_T30", "logFC_T60", "logFC_T120"]
+    assert list(b.padj.columns) == ["padj_T0", "padj_T30", "padj_T60", "padj_T120"]
+
+
+def test_mixed_units_rejected(tmp_path):
+    p = _write_ms(tmp_path, [_row("P1", "T6h_vs_T0"), _row("P1", "T30m_vs_T0")])
+    with pytest.raises(ValueError, match="mixed time units"):
+        ms_to_matrix(str(p))
+
+
+def test_protein_group_kept_whole(tmp_path):
+    p = _write_ms(tmp_path, [_row("P1;P2", "T60_vs_T0"), _row("P3", "T60_vs_T0")])
+    b = ms_to_matrix(str(p))
+    assert "P1;P2" in b.lfc.index
+    assert b.feature_md.loc["P1;P2", "is_protein_group"] == "true"
+    assert b.feature_md.loc["P1;P2", "mapping_status"] == "protein_group"
+    assert b.feature_md.loc["P3", "is_protein_group"] == "false"
+    assert b.feature_md.loc["P3", "mapping_status"] == "unique"
+
+
+def test_real_mode_requires_time_unit(tmp_path):
+    p = _write_ms(tmp_path, [_row("P1", "T60_vs_T0")])
+    with pytest.raises(ContractError, match="time_unit"):
+        ms_to_matrix(str(p), execution_mode="real", source_dataset="PXD000000")
+
+
+def test_baseline_declared(ms_csv):
+    b = ms_to_matrix(str(ms_csv))
+    assert b.meta.baseline["logFC"] == "derived_zero"
+    assert b.meta.execution_mode == "synthetic"
+    assert b.meta.statistical_method == "MSstats::groupComparison"
+
+
+def test_nan_padj_not_coerced(tmp_path):
+    p = _write_ms(tmp_path, [_row("P1", "T60_vs_T0", padj=float("nan"))])
+    b = ms_to_matrix(str(p))
+    assert np.isnan(b.padj.loc["P1", "padj_T60"])
+
+
+def test_issue_rows_excluded_and_counted(tmp_path):
+    p = _write_ms(tmp_path, [_row("P1", "T60_vs_T0"), _row("P2", "T60_vs_T0", issue="oneConditionMissing")])
+    b = ms_to_matrix(str(p))
+    assert list(b.lfc.index) == ["P1"]
+    assert b.meta.provenance["excluded_model_issues"] == 1
+
+
+@pytest.mark.parametrize("tp,expected", [
+    ("T60", (60.0, "minutes")),
+    ("T6h", (6.0, "hours")),
+    ("T30m", (30.0, "minutes")),
+    ("T30min", (30.0, "minutes")),
+    ("T2d", (2.0, "days")),
+])
+def test_parse_time_value(tp, expected):
+    assert parse_time_value(tp, "minutes") == expected
+
+
+def test_parse_time_value_bare_uses_default():
+    assert parse_time_value("T60", "hours") == (60.0, "hours")
+
+
+@pytest.mark.parametrize("bad", ["foo", "60", "Tx", "T6x"])
+def test_parse_time_value_rejects(bad):
+    with pytest.raises(ValueError, match="timepoint"):
+        parse_time_value(bad, "minutes")
