@@ -530,59 +530,132 @@ python data/idmap/build_idmap.py
 
 ### ETL — Time-series matrices (Phase 4)
 
+Each run writes a validated layer bundle: `<out_prefix>_logFC_matrix.csv`,
+`<out_prefix>_padj_matrix.csv`, `<out_prefix>_feature_metadata.tsv` and
+`<out_prefix>_layer.json` (study schema 2.0, see below).
+
 ```bash
-# MS fold-change matrix
+# Protein layer (MSstats protein-level output)
 python etl/clean_to_timeseries.py \
     --mode       ms \
     --input      results/ms/fold_changes.csv \
-    --idmap      data/idmap/uniprot_to_ensembl.tsv \
     --baseline   T0 \
-    --out_prefix results/clean/ms_protein \
-    --study_type protein
+    --out_prefix results/clean/protein/protein \
+    --study_type protein \
+    --time-unit  minutes \
+    --execution-mode real
 
-# RNA fold-change matrix
+# RNA layer (DESeq2 contrasts; Ensembl gene IDs are the primary feature_id,
+# the UniProt/symbol crosswalk goes to feature_metadata.tsv)
 python etl/clean_to_timeseries.py \
     --mode       rna \
     --input      results/rna/diffabundance/deseq2 \
     --idmap      data/idmap/ensembl_to_uniprot.tsv \
     --baseline   T0 \
-    --out_prefix results/clean/rna
+    --out_prefix results/clean/rna/rna \
+    --time-unit  hours \
+    --execution-mode real
 ```
-
-Outputs: `<out_prefix>_logFC_matrix.csv` and `<out_prefix>_padj_matrix.csv`.
 
 | Argument | Required | Description |
 |----------|----------|-------------|
-| `--mode ms\|rna` | Yes | Data modality |
+| `--mode ms\|rna\|phospho_site` | Yes | Data modality. `phospho_site` reads MSstatsPTM `groupComparisonPTM` output (unvalidated route, see below) |
 | `--input PATH` | Yes | Input file or directory |
-| `--idmap PATH` | Yes | ID mapping TSV |
-| `--baseline LABEL` | Yes | Baseline timepoint label |
 | `--out_prefix PATH` | Yes | Output file prefix |
-| `--study_type TYPE` | No | `protein` or `phospho` (MS only) |
+| `--idmap PATH` | RNA only | Ensembl/UniProt/symbol crosswalk TSV. Accepted but ignored (with a warning) for `ms` |
+| `--baseline LABEL` | No (default `T0`) | Baseline timepoint label |
+| `--study_type protein\|phospho` | No (default `protein`) | MS only; `phospho` is rejected for protein-level MSstats output |
+| `--organism NAME` | No (default `Homo sapiens`) | Recorded in `layer.json` |
+| `--time-unit minutes\|hours\|days\|unknown` | No (default `unknown`) | Unit of the timepoint labels; never inferred |
+| `--source-dataset NAME` | No (default `SYNTHETIC`) | Source dataset label |
+| `--execution-mode synthetic\|real` | No (default `synthetic`) | Provenance mode; synthetic/stub output is never validated data |
+| `--estimand unadjusted\|protein_adjusted` | `phospho_site` only | Which MSstatsPTM model the input holds |
+| `--lfc-shrinkage VALUE` | No (default `unknown`) | RNA only: `none\|apeglm\|ashr\|normal\|unknown` |
+
+Baseline columns (`logFC=0`, `padj=1`) are derived placeholders recorded as
+such in `layer.json`, not differential tests. Missing values stay NaN.
 
 ### Database write (Phase 5)
 
 ```bash
 python etl/db_write.py \
-    --lfc_matrix  results/clean/ms_protein_logFC_matrix.csv \
-    --padj_matrix results/clean/ms_protein_padj_matrix.csv \
+    --lfc_matrix  results/clean/protein/protein_logFC_matrix.csv \
+    --padj_matrix results/clean/protein/protein_padj_matrix.csv \
     --study_id    PXD028735 \
     --layer       protein \
     --organism    "Homo sapiens"
 ```
 
-Set `API_BASE_URL` and `API_TOKEN` environment variables to upload to the API;
-without them the script writes a local study directory under `--outdir` (default: `studies/`).
+`--layer_json` and `--feature_metadata` default to the siblings of `--lfc_matrix`;
+`--layer` must equal the `layer_id` in `layer.json`.
+Set `API_BASE_URL` and `API_TOKEN` environment variables to upload to the API
+(HTTP body `schema_version: "2.0"`, NaN sent as `null`); without them the script
+writes a local layer directory under `--outdir` (default: `studies/`) containing
+`layer.json` and `feature_metadata.tsv` (no `meta.json`).
 
 ### Study ingestion (Phase 5)
 
 ```bash
 python apps/api/scripts/ingest_study.py \
-    --study_id TNF_timecourse \
-    --ms_dir   results/ms_matrices \
-    --rna_dir  results/rna_matrices \
-    --outdir   studies
+    --study_id    TNF_timecourse \
+    --protein-dir results/clean/protein \
+    --rna-dir     results/clean/rna \
+    --outdir      studies
 ```
+
+Each `--protein-dir` / `--phospho-dir` / `--rna-dir` must contain exactly one ETL
+bundle (the four files above) whose `layer_id` matches the flag. At least one layer
+is required. The assembler refuses to write into an existing study directory.
+`--no-combined` skips the combined view, which is a **non-integrated block-diagonal
+union** (`protein:`/`phospho:`/`rna:` prefixed rows and columns, NaN kept), not
+biological integration. `--ms_dir` is removed and exits with status 2.
+
+### Migration to study schema 2.0
+
+The study assembler now has three distinct layers: `protein`, `phospho`
+(phosphosite) and `rna`, each with its own `layer.json` and `feature_metadata.tsv`.
+Breaking changes:
+
+1. `--ms_dir` / `prepare_study_dir(ms_dir=...)` is a hard error
+   (`LegacyLayerError`, CLI exit 2). Use `--protein-dir` (and `--phospho-dir`).
+2. Study layout is v2: `protein/`, `phospho/`, `rna/` directories (not `ms/`),
+   `study.json` carries schema 2.0 and labels the combined view non-integrated.
+3. RNA `feature_id` is the Ensembl gene ID. UniProt/symbol are crosswalk columns in
+   `feature_metadata.tsv`; there is no legacy UniProt-keyed RNA mode.
+4. `etl/db_write.py` writes `layer.json` + `feature_metadata.tsv` and no longer
+   writes `meta.json`.
+5. The HTTP body sent by `db_write.py` is schema 2.0.
+6. `run_pipeline.sh --layer phospho` exits with status 2: the MS pipeline's
+   default route is protein-level and must never be stored as phospho.
+
+Scientific status, stated plainly:
+
+- Phospho layers are `not_validated`. The optional MSstatsPTM route
+  (`--phospho_route msstatsptm`, see [`ms_pipeline/README.md`](ms_pipeline/README.md))
+  is a stub-tested scaffold, not a validated pipeline: R was only syntax-checked,
+  it was written against the MSstatsPTM 2.14.0 manual while the container is pinned
+  to 2.12.0, and it has never run on real data.
+- Synthetic/stub outputs are marked `synthetic` and are not experimental results.
+- The combined view is a non-integrated block-diagonal union.
+
+Legacy v1 studies (`ms/` + `rna/`, unversioned `study.json`) stay on disk
+unchanged and are readable via `apps.api.contracts.legacy.read_v1_study`. To get a
+v2 copy, write a **new** study directory with the converter:
+
+```bash
+python -m apps.api.contracts.legacy \
+    --src    studies/OLD_STUDY \
+    --outdir studies_v2 \
+    --assert-protein-level \
+    --note   "converted from v1; ms asserted protein-level by curator" \
+    [--organism "Homo sapiens"]
+```
+
+`ms` becomes `protein` only with `--assert-protein-level`; a `phospho` layer is
+never created. v1 `rna` is converted only if its IDs are Ensembl (UniProt-keyed v1
+RNA is rejected). Converted layers get `time_unit=unknown`,
+`execution_mode=synthetic`, `scientific_validation=not_validated` and record
+`derived_from` with SHA-256 hashes of the source files.
 
 ### HPC storage scripts
 
@@ -665,7 +738,7 @@ nextflow run ms_pipeline/main.nf -profile docker -resume [same params]
 python -m pytest tests/ -v --tb=long
 
 # Check a specific test
-python -m pytest tests/test_phase4.py::test_ms_to_matrix -v --tb=short
+python -m pytest tests/test_phase4.py::test_ms_matrix_shape -v --tb=short
 ```
 
 ---

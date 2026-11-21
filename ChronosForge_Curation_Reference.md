@@ -195,7 +195,7 @@ curation:
 
 # ═══════════════════════════════════════════
 # SECTION 9: PHASE 5 PIPELINE META
-# (read by etl/prepare_study_dir.py — no CLI args needed)
+# (read by apps/api/scripts/ingest_study.py — no CLI args needed)
 # ═══════════════════════════════════════════
 meta:
   study_name:    "TNF-alpha time series HeLa phosphoproteomics"
@@ -211,8 +211,8 @@ meta:
     journal: "Nature Communications"
     year:    2024
   layers:
-    ptm:
-      lfc_matrix:  "results/clean/ms_ptm_logFC_matrix.csv"
+    phospho:
+      lfc_matrix:  "results/clean/phospho/phospho_logFC_matrix.csv"
       pride:       "PXD028735"
       out_dir:     "/data/storage/PXD028735"
     rna:
@@ -320,7 +320,7 @@ Each stage maps to a script or process in ChronosForge:
 | Pipeline QC | MaxQuant → mzQC thresholds, STAR → MultiQC mapping rate | mzqc_pass + mapping_rate > 70% |
 | Harmonisation | `etl/clean_to_timeseries.py` UniProt ↔ Ensembl ID map | > 50% feature IDs resolved |
 | Curator Approval | Manual YAML review, `priority` + `notes` set | Human sign-off |
-| DB Ingestion | `etl/prepare_study_dir.py` + `ingest_study.py` | status: ingested |
+| DB Ingestion | `apps/api/scripts/ingest_study.py` | status: ingested |
 
 ---
 

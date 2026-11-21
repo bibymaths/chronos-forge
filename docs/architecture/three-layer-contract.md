@@ -1,6 +1,6 @@
 # ChronosForge multi-omics layer contract — proposed v2 study schema
 
-**Status:** implementation design, not an implemented feature. Consult the repository at the current commit before editing. **Do not call the phosphosite pathway scientifically validated.** This document describes the target **study** data model; it does not change the separate HPC `run_manifest.json` release-manifest schema.
+**Status:** implemented as software contract on branch feat/three-layer-layers; phosphosite statistics unvalidated. Consult the repository at the current commit before editing. **Do not call the phosphosite pathway scientifically validated.** This document describes the target **study** data model; it does not change the separate HPC `run_manifest.json` release-manifest schema.
 
 ## 1. Findings in the code at the design baseline
 
