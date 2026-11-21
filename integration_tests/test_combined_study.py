@@ -8,7 +8,9 @@ from pathlib import Path
 import pandas as pd
 import pytest
 
+from apps.api.contracts.bundle import LayerBundle, write_bundle
 from apps.api.scripts.ingest_study import prepare_study_dir
+from tests.contract_fixtures import good_layer
 
 ROOT = Path(__file__).resolve().parents[1]
 MS_FIXTURE = ROOT / "ms_pipeline/tests/fixtures/ms"
@@ -98,8 +100,8 @@ def test_combined_ms_rna_study(tmp_path):
     execute(
         sys.executable, ROOT / "apps/api/scripts/ingest_study.py",
         "--study_id", "TEST_COMBINED001",
-        "--ms_dir", ms_dir,
-        "--rna_dir", rna_dir,
+        "--protein-dir", ms_dir,
+        "--rna-dir", rna_dir,
         "--outdir", study_parent,
     )
 
@@ -107,12 +109,12 @@ def test_combined_ms_rna_study(tmp_path):
     manifest = json.loads((study / "study.json").read_text())
 
     assert manifest["study_id"] == "TEST_COMBINED001"
-    assert set(manifest["layers"]) == {"ms", "rna"}
-    assert manifest["layers"]["ms"]["features"] == 2
+    assert set(manifest["layers"]) == {"protein", "rna"}
+    assert manifest["layers"]["protein"]["features"] == 2
     assert manifest["layers"]["rna"]["features"] == 3
     assert manifest["combined"]["features"] == 5
 
-    assert set(manifest["layers"]["ms"]["timepoints"]) == {
+    assert set(manifest["layers"]["protein"]["timepoints"]) == {
         "T0", "T60"
     }
     assert set(manifest["layers"]["rna"]["timepoints"]) == {
@@ -134,15 +136,15 @@ def test_combined_ms_rna_study(tmp_path):
     assert combined_lfc.index.equals(combined_padj.index)
 
     assert set(combined_lfc.index) == {
-        "ms:TEST_PROTEIN_1",
-        "ms:TEST_PROTEIN_2",
+        "protein:TEST_PROTEIN_1",
+        "protein:TEST_PROTEIN_2",
         "rna:ENSG00000100906",
         "rna:ENSG00000109320",
         "rna:ENSG_TEST_UNMAPPED",
     }
 
     assert combined_lfc.loc[
-        "ms:TEST_PROTEIN_1", "ms:logFC_T60"
+        "protein:TEST_PROTEIN_1", "protein:logFC_T60"
     ] == pytest.approx(1.0)
 
     assert combined_lfc.loc[
@@ -155,15 +157,15 @@ def test_combined_ms_rna_study(tmp_path):
 
     # Missing cross-layer measurements must stay missing.
     assert pd.isna(combined_lfc.loc[
-        "ms:TEST_PROTEIN_1", "rna:logFC_T6h"
+        "protein:TEST_PROTEIN_1", "rna:logFC_T6h"
     ])
     assert pd.isna(combined_lfc.loc[
-        "rna:ENSG00000100906", "ms:logFC_T60"
+        "rna:ENSG00000100906", "protein:logFC_T60"
     ])
 
     # Ensure the per-layer matrices survived ingestion unchanged.
     for layer, source, prefix in [
-        ("ms", ms_dir, "protein"),
+        ("protein", ms_dir, "protein"),
         ("rna", rna_dir, "rna"),
     ]:
         for kind in ("logFC", "padj"):
@@ -178,34 +180,34 @@ def test_combined_ms_rna_study(tmp_path):
             pd.testing.assert_frame_equal(original, ingested)
 
 
+def _single_bundle(layer, fid, out, **md):
+    """Valid one-feature bundle for `layer`, written via write_bundle."""
+    meta, lfc, padj, feature_md = good_layer(layer)
+    lfc, padj, feature_md = lfc.iloc[:1], padj.iloc[:1], feature_md.iloc[:1].copy()
+    for frame in (lfc, padj, feature_md):
+        frame.index = pd.Index([fid], name="feature_id")
+    feature_md["source_id"] = fid
+    for k, v in md.items():
+        feature_md[k] = v
+    write_bundle(LayerBundle(meta, lfc, padj, feature_md), out)
+    return out.parent
+
+
 def test_shared_identifier_remains_layer_specific(tmp_path):
-    # The same UniProt identifier in MS and RNA
-    # must not cause an accidental feature collision.
-    for layer in ("ms", "rna"):
-        folder = tmp_path / f"{layer}_input"
-        folder.mkdir()
-
-        for kind, value in [("logFC", 1.0), ("padj", 0.05)]:
-            pd.DataFrame(
-                {f"{kind}_T60": [value]},
-                index=pd.Index(["P25963"], name="feature_id"),
-            ).to_csv(folder / f"{layer}_{kind}_matrix.csv")
-
+    # A protein accession and an RNA gene whose crosswalk is that accession
+    # must not collide in the combined view.
+    pdir = _single_bundle("protein", "P25963", tmp_path / "p" / "protein",
+                          protein_ids="P25963")
+    rdir = _single_bundle("rna", "ENSG00000100906", tmp_path / "r" / "rna",
+                          ensembl_gene_id="ENSG00000100906",
+                          uniprot_crosswalk="P25963", crosswalk_status="unique")
     study = prepare_study_dir(
         study_id="TEST_COLLISION001",
         outdir=tmp_path / "collision_studies",
-        ms_dir=tmp_path / "ms_input",
-        rna_dir=tmp_path / "rna_input",
+        protein_dir=pdir,
+        rna_dir=rdir,
     )
-
-    combined = pd.read_csv(
-        study / "combined/logFC_matrix.csv",
-        index_col="feature_id",
-    )
-
+    combined = pd.read_csv(study / "combined/logFC_matrix.csv", index_col="feature_id")
     assert len(combined) == 2
     assert combined.index.is_unique
-    assert set(combined.index) == {
-        "ms:P25963",
-        "rna:P25963",
-    }
+    assert set(combined.index) == {"protein:P25963", "rna:ENSG00000100906"}
