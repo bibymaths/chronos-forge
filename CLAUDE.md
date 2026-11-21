@@ -8,9 +8,9 @@ Read `docs/architecture/three-layer-contract.md` and `docs/plans/three-layer-mig
 
 ## Repository map (inspect before editing)
 
-- `apps/api/scripts/ingest_study.py`: current `ms`/`rna` study assembly and combined matrices.
-- `etl/clean_to_timeseries.py`: MSstats/DESeq2 fold-change-to-matrix conversion; RNA ID mapping and timepoint parsing.
-- `etl/db_write.py`: API/local ingestion; already accepts `protein`, `phospho`, `rna` strings.
+- `apps/api/scripts/ingest_study.py`: schema-2.0 study assembly from `protein`/`phospho`/`rna` layer bundles (`--protein-dir`/`--phospho-dir`/`--rna-dir`) and the non-integrated `combined/` view; `--ms_dir` is a hard error (legacy v1 studies: `python -m apps.api.contracts.legacy`). Shared layer contract lives in `apps/api/contracts/`.
+- `etl/clean_to_timeseries.py`: MSstats (`--mode ms`, protein only), MSstatsPTM (`--mode phospho_site`, site-level, always `not_validated`) and DESeq2 (`--mode rna`) to validated 4-file layer bundles (`*_logFC_matrix.csv`, `*_padj_matrix.csv`, `*_feature_metadata.tsv`, `*_layer.json`); RNA keeps Ensembl gene IDs as primary with the UniProt crosswalk in metadata; numeric timepoint ordering; no silent aggregation.
+- `etl/db_write.py`: API/local ingestion of one layer bundle via the shared contract; local output is a `layer.json` layer dir (no `meta.json`), HTTP body is schema 2.0 built by the same `build_layer_payload()`.
 - `ms_pipeline/main.nf`, `ms_pipeline/modules/*.nf`, `ms_pipeline/bin/*.R`: MS pipeline, MaxQuant, and MSstats.
 - `rna_pipeline/`: nf-core wrappers, sample design, and RNA QC.
 - `run_pipeline.sh`: top-level phase orchestration and CLI assumptions.
@@ -36,7 +36,7 @@ Read `docs/architecture/three-layer-contract.md` and `docs/plans/three-layer-mig
 - Start with an audit of exact call sites, CLI options, schema consumers, fixtures, and tests. Distinguish observed behavior from proposals. Prefer small cohesive modules with type hints and explicit contracts over broad rewrites.
 - For nontrivial changes, propose a design and staged plan before implementation. If Superpowers is installed, use its brainstorming, writing-plans, TDD, verification, and review workflows. Do not duplicate the Superpowers plugin in this repo.
 - Implement test-first, in small vertical slices. Keep existing tests green. Report exact commands, counts, skipped tests, and scientific scope; do not assert success without logs.
-- Confirm backward compatibility for `prepare_study_dir(...)`, CLI `--ms_dir`/`--rna_dir`, `db_write.py --layer`, the API payload, manifests, and `run_pipeline.sh`. Changes to legacy behavior must be documented and tested, not assumed.
+- Confirm compatibility for `prepare_study_dir(...)`, CLI `--protein-dir`/`--phospho-dir`/`--rna-dir` (and the deliberate `--ms_dir`/`ms_dir=` hard error), `db_write.py --layer`, the schema-2.0 API payload, the legacy v1 converter, manifests, and `run_pipeline.sh` (`--layer phospho` deliberately exits 2). Changes to legacy behavior must be documented and tested, not assumed.
 - Update user docs, test fixtures, CLI help, and CI as part of the corresponding implementation slice, not as a large afterthought.
 - Avoid new dependencies unless clearly justified; pin with `uv.lock` if added. Keep Python 3.12 compatibility.
 - Do not introduce new HPC scheduler/container requirements for tests. On the university host, Apptainer and SLURM may be unavailable. Existing local Nextflow `-stub-run` and Python tests are the default verification path.
