@@ -44,6 +44,15 @@ source(file.path(script_dir, "check_contrasts.R"))
 # Validate contrasts before loading MSstatsPTM or the data (fail fast).
 contrasts_df <- read_checked_contrasts(contrasts_path)
 
+# The protein-adjusted estimate needs an independent global-profiling (unenriched)
+# acquisition. Passing the PTM evidence again as "global" would make the protein
+# roll-up of phospho-enriched evidence pose as global protein abundance.
+if (has_global && identical(unname(tools::md5sum(args[6])), unname(tools::md5sum(evidence_path)))) {
+  stop("global-profiling evidence '", args[6], "' has the same file content (md5) as the PTM ",
+       "evidence '", evidence_path, "'; protein and phospho layers must come from separate ",
+       "acquisitions")
+}
+
 if (!requireNamespace("MSstatsPTM", quietly = TRUE)) {
   stop("MSstatsPTM is not installed; the site-level route requires the ",
        "bioconductor-msstatsptm container (2.12.0) or an equivalent install")

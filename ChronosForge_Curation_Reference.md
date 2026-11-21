@@ -194,8 +194,12 @@ curation:
   db_study_id: null    # filled after DB insert by run_pipeline.sh
 
 # ═══════════════════════════════════════════
-# SECTION 9: PHASE 5 PIPELINE META
-# (read by apps/api/scripts/ingest_study.py — no CLI args needed)
+# SECTION 9: PHASE 5 PIPELINE META — ASPIRATIONAL, NOT IMPLEMENTED
+# apps/api/scripts/ingest_study.py reads NO YAML: it takes --protein-dir /
+# --phospho-dir / --rna-dir CLI arguments. The meta.layers block below is a
+# planned format only; in particular no PXD028735 phospho layer can be
+# produced today (run_pipeline.sh --layer phospho exits 2; the MSstatsPTM
+# route is an unvalidated scaffold).
 # ═══════════════════════════════════════════
 meta:
   study_name:    "TNF-alpha time series HeLa phosphoproteomics"
@@ -216,7 +220,7 @@ meta:
       pride:       "PXD028735"
       out_dir:     "/data/storage/PXD028735"
     rna:
-      lfc_matrix:  "results/clean/rna_logFC_matrix.csv"
+      lfc_matrix:  "results/clean/rna/rna_logFC_matrix.csv"
       geo:         "GSE150318"
       out_dir:     "/data/storage/GSE150318"
 ```
@@ -328,13 +332,19 @@ Each stage maps to a script or process in ChronosForge:
 
 ### Now — Before First Study
 
-1. **Run Phase 1–6 on PXD019127** (PhosR benchmark — smallest, best-documented):
+1. **Run Phases 1–5 on PXD019127** (PhosR benchmark — smallest, best-documented):
    ```bash
-   bash run_pipeline.sh --study-id PXD019127 --layer protein --ms-time-unit minutes --organism "Homo sapiens"
+   bash run_pipeline.sh --study-id PXD019127 --layer protein --execution-mode real --ms-time-unit minutes --organism "Homo sapiens" --ms-enrichment none
    ```
-   (`--layer phospho` is blocked and exits 2 until a validated site-level
-   statistical route exists; the MSstatsPTM route is an unvalidated scaffold.
-   Choose `--ms-time-unit` from the study design.)
+   (The default `--execution-mode` is `synthetic`; real runs must pass
+   `--execution-mode real`, `--ms-time-unit` (from the study design), `--organism`
+   and `--ms-enrichment none`. `--ms-enrichment none` asserts that the MS input is an
+   **unenriched global-proteome acquisition**: protein and phospho layers must come
+   from separate acquisitions, and a protein roll-up of phospho-enriched evidence is
+   not global protein abundance. If PXD019127 provides only phospho-enriched runs, no
+   real protein layer can be built from it. `--layer phospho` is blocked and exits 2
+   until a validated site-level statistical route exists; the MSstatsPTM route is an
+   unvalidated scaffold.)
    Fix every bug before touching curation. Common failures:
    - MaxQuant `mqpar.xml` path injection via `xml.etree` fails → use Copilot prompt below
    - nf-core/rnaseq genome index times out → add `--save_reference true` from the start
@@ -411,7 +421,7 @@ Each stage maps to a script or process in ChronosForge:
 
 | When | Action |
 |---|---|
-| Now | Phase 1–6 on PXD019127, fix bugs, commit `_template.yaml` |
+| Now | Phases 1–5 on PXD019127, fix bugs, commit `_template.yaml` |
 | After first ingest | Slack alerting |
 | After 3–5 studies | Provenance endpoint, multi-organism |
 | After 10+ studies | PRIDE import automation, SDRF auto-annotation |

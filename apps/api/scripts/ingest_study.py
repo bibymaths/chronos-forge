@@ -134,9 +134,24 @@ def build_layer_summary(bundle: LayerBundle) -> dict:
         "features": int(len(bundle.lfc)),
         "timepoints": list(m.timepoints),
         "time_unit": m.time_unit,
+        "organism": m.organism,
+        "estimand": m.estimand,
         "execution_mode": m.execution_mode,
+        "scientific_validation": m.scientific_validation,
         "logFC_range": rng,
     }
+
+
+REJECTED_SUFFIX = "_rejected_features.tsv"
+
+
+def find_rejected_features(phospho_dir: Path) -> Path | None:
+    """The phospho ETL's per-row rejected-features file, if present (more than one is an error)."""
+    matches = sorted(Path(phospho_dir).glob(f"*{REJECTED_SUFFIX}"))
+    if len(matches) > 1:
+        raise ValueError(f"Multiple *{REJECTED_SUFFIX} files in {phospho_dir}: "
+                         f"{[m.name for m in matches]}; cannot tell which belongs to the bundle")
+    return matches[0] if matches else None
 
 
 def _combined(bundles: dict[str, LayerBundle]) -> tuple[pd.DataFrame, pd.DataFrame]:
@@ -193,6 +208,7 @@ def prepare_study_dir(
                 f"but was passed as the {layer!r} layer"
             )
         bundles[layer] = b
+    rejected = find_rejected_features(sources["phospho"]) if "phospho" in sources else None
 
     study = StudyMeta(
         schema_version=STUDY_SCHEMA_VERSION,
@@ -213,6 +229,8 @@ def prepare_study_dir(
     try:
         for layer, b in bundles.items():
             write_layer_dir(b, tmp / layer)
+        if rejected is not None:  # kept with the layer so release manifests hash it
+            shutil.copyfile(rejected, tmp / "phospho" / "rejected_features.tsv")
         if comb_lfc is not None:
             (tmp / "combined").mkdir()
             comb_lfc.to_csv(tmp / "combined" / "logFC_matrix.csv", index_label="feature_id", na_rep="")

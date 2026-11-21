@@ -65,3 +65,27 @@ def test_msstatsptm_compare_accepts_consistent_contrasts(tmp_path):
     r = _ptm(tmp_path, _contrasts(tmp_path, GOOD))
     assert r.returncode != 0
     assert MSG not in r.stderr, r.stderr
+
+
+# ── B3: the global-profiling evidence must not be the PTM evidence ───
+
+
+def _globals(tmp_path, evidence_text):
+    g = tmp_path / "global_evidence.txt"
+    g.write_text(evidence_text)
+    pg = tmp_path / "pg.txt"
+    pg.write_text("x\n1\n")
+    ga = tmp_path / "global_annotation.csv"
+    ga.write_text("Run,Condition,BioReplicate\nr1,TNF_T0,1\n")
+    return [g, pg, ga]
+
+
+def test_msstatsptm_rejects_global_evidence_identical_to_ptm(tmp_path):
+    r = _ptm(tmp_path, _contrasts(tmp_path, GOOD), _globals(tmp_path, "x\n1\n"))
+    assert r.returncode != 0 and "same file content" in r.stderr, r.stderr
+
+
+def test_msstatsptm_accepts_distinct_global_evidence(tmp_path):
+    r = _ptm(tmp_path, _contrasts(tmp_path, GOOD), _globals(tmp_path, "x\n2\n"))
+    assert r.returncode != 0  # fails later (MSstatsPTM not installed)
+    assert "same file content" not in r.stderr, r.stderr

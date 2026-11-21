@@ -9,7 +9,7 @@ import numpy as np
 import pandas as pd
 
 from .layers import (
-    BASELINE_POLICY, CONTRAST_POLICY, EXECUTION_MODES, FEATURE_MD_COLUMNS, FEATURE_METADATA_FILE,
+    BASELINE_POLICY, CONTRAST_POLICY, ENSEMBL_GENE_ID_RE, EXECUTION_MODES, FEATURE_MD_COLUMNS, FEATURE_METADATA_FILE,
     INTEGRATION_STATUSES, LAYER_FIXED, LAYER_IDS, LAYER_SCHEMA_VERSION, LFC_SHRINKAGE,
     MAPPING_STATUS, MISSING_DATA_POLICY, PHOSPHO_ESTIMANDS, STUDY_SCHEMA_VERSION, TIME_UNITS,
     VALIDATION_STATES, ContractError, LayerMeta, StudyMeta,
@@ -23,7 +23,11 @@ def require_valid(problems: list[str], context: str) -> None:
 
 
 def _is_placeholder(value: object) -> bool:
-    return isinstance(value, str) and (value == "NOT_ESTABLISHED" or value.startswith(("REQUIRED_", "LEGACY_V1")))
+    return isinstance(value, str) and (
+        value == "NOT_ESTABLISHED"
+        or value.startswith(("REQUIRED_", "LEGACY_V1"))
+        or value.strip().upper() == "SYNTHETIC"
+    )
 
 
 def validate_layer_meta(meta: LayerMeta) -> list[str]:
@@ -93,6 +97,8 @@ def validate_layer_meta(meta: LayerMeta) -> list[str]:
         isinstance(meta.validation_record, str) and meta.validation_record.strip()
     ):
         p.append("scientific_validation='validated' requires a non-empty validation_record")
+    if meta.scientific_validation == "validated" and meta.execution_mode != "real":
+        p.append("scientific_validation='validated' requires execution_mode='real'")
     if meta.validation_record is not None and not (
         isinstance(meta.validation_record, str) and meta.validation_record.strip()
     ):
@@ -105,6 +111,12 @@ def validate_layer_meta(meta: LayerMeta) -> list[str]:
                 p.append(f"real-mode layer has placeholder or empty {k}: {v!r}")
         if meta.time_unit == "unknown":
             p.append("real-mode layer has placeholder time_unit='unknown'")
+        if meta.layer_id == "protein" and meta.provenance.get("sample_enrichment") != "none":
+            p.append(
+                "real-mode protein layer requires provenance sample_enrichment='none' (got "
+                f"{meta.provenance.get('sample_enrichment')!r}): a protein roll-up of phospho-enriched "
+                "or unknown-enrichment samples is not global protein abundance"
+            )
     return p
 
 
@@ -212,6 +224,11 @@ def validate_layer(
                 p.append(f"mapping_status {bad} not allowed for {meta.layer_id}; allowed {allowed}")
     if meta.layer_id == "phospho":
         p.extend(_check_site_keys(feature_md))
+    if meta.layer_id == "rna" and meta.execution_mode == "real":
+        bad = [str(i) for i in lfc.index if not ENSEMBL_GENE_ID_RE.match(str(i))]
+        if bad:
+            p.append(f"real-mode rna feature_ids must be Ensembl gene IDs "
+                     f"({ENSEMBL_GENE_ID_RE.pattern}), got e.g. {bad[:5]}")
     return p
 
 
@@ -236,10 +253,16 @@ def validate_study(study: StudyMeta, layer_metas: Mapping[str, LayerMeta]) -> li
     if status == "compatible":
         if not study.integration.get("evidence"):
             p.append("integration status 'compatible' requires non-empty evidence")
-        for attr in ("organism", "time_unit"):
+        for attr in ("organism", "time_unit", "execution_mode"):
             vals = {getattr(m, attr) for m in layer_metas.values()}
             if len(vals) > 1:
                 p.append(f"integration status 'compatible' requires equal {attr} across layers, got {sorted(vals)}")
+        unknown = sorted(k for k, m in layer_metas.items() if m.time_unit == "unknown")
+        if unknown:
+            p.append(f"integration status 'compatible' is forbidden with time_unit='unknown' (layers {unknown})")
+        synthetic = sorted(k for k, m in layer_metas.items() if m.execution_mode == "synthetic")
+        if synthetic:
+            p.append(f"integration status 'compatible' is forbidden for synthetic layers {synthetic}")
     if study.combined is not None and study.combined.get("integrated") is not False:
         p.append("combined view must declare integrated=false")
     return p

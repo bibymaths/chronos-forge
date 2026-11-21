@@ -134,7 +134,7 @@ def test_phospho_cannot_be_validated():
 def test_validated_requires_record():
     m, *_ = _good(scientific_validation="validated", validation_record=None)
     assert _has(validate_layer_meta(m), "validation_record")
-    m, *_ = _good(scientific_validation="validated", validation_record="doi:x")
+    m, *_ = _good(scientific_validation="validated", validation_record="doi:x", execution_mode="real")
     assert validate_layer_meta(m) == []
 
 
@@ -216,3 +216,68 @@ def test_phospho_feature_md_must_match_parsed_key(col, val):
     m, lfc, padj, fmd = _good("phospho")
     fmd.loc["P12345_S15", col] = val
     assert _has(validate_layer(m, lfc, padj, fmd), col)
+
+
+# ── final fix wave: B2 placeholders/validated, B3 enrichment, B4, B6, B9 ──
+
+
+@pytest.mark.parametrize("val", ["SYNTHETIC", "synthetic", " Synthetic "])
+def test_real_mode_rejects_synthetic_source_dataset(val):
+    m, *_ = _good(execution_mode="real", source_dataset=val)
+    assert _has(validate_layer_meta(m), "source_dataset")
+
+
+def test_validated_requires_real_mode():
+    m, *_ = _good(scientific_validation="validated", validation_record="doi:x")
+    assert _has(validate_layer_meta(m), "execution_mode='real'")
+
+
+@pytest.mark.parametrize("prov", [{}, {"sample_enrichment": "unknown"}, {"sample_enrichment": "phospho"}])
+def test_real_protein_requires_unenriched_samples(prov):
+    base = {"generator": "tests", "git_commit": "0", "inputs": {}}
+    m, *_ = _good(execution_mode="real", provenance={**base, **prov})
+    assert _has(validate_layer_meta(m), "enriched")
+    m, *_ = _good(execution_mode="synthetic", provenance={**base, **prov})
+    assert not _has(validate_layer_meta(m), "enriched")
+
+
+def test_phospho_mapping_status_renamed():
+    from apps.api.contracts.layers import MAPPING_STATUS
+    assert MAPPING_STATUS["phospho"] == ("site_assigned_unfiltered_localization",)
+    m, lfc, padj, fmd = _good("phospho")
+    fmd["mapping_status"] = "site_resolved"
+    assert _has(validate_layer(m, lfc, padj, fmd), "mapping_status")
+
+
+def _real(layer, **kw):
+    return _good(layer, execution_mode="real", **kw)[0]
+
+
+def test_compatible_all_real_ok():
+    s = _study("compatible", evidence=["x"], layers=("protein", "rna"))
+    assert validate_study(s, {"protein": _real("protein"), "rna": _real("rna")}) == []
+
+
+@pytest.mark.parametrize("metas,text", [
+    (lambda: {"protein": _good()[0], "rna": _good("rna")[0]}, "synthetic"),
+    (lambda: {"protein": _real("protein"), "rna": _good("rna")[0]}, "execution_mode"),
+    (lambda: {"protein": _good(time_unit="unknown")[0], "rna": _good("rna", time_unit="unknown")[0]},
+     "unknown"),
+])
+def test_compatible_forbidden(metas, text):
+    s = _study("compatible", evidence=["x"], layers=("protein", "rna"))
+    assert _has(validate_study(s, metas()), text)
+
+
+def _rna_ids(m, lfc, padj, fmd, ids):
+    _relabel(lfc, padj, fmd, ids)
+    fmd["source_id"] = fmd["ensembl_gene_id"] = ids
+    return m, lfc, padj, fmd
+
+
+def test_real_rna_requires_ensembl_gene_ids():
+    bad = ["ENSG_TEST_UNMAPPED", "NFKBIA"]
+    assert _has(validate_layer(*_rna_ids(*_good("rna", execution_mode="real"), bad)), "Ensembl")
+    assert validate_layer(*_rna_ids(*_good("rna"), bad)) == []  # synthetic: not enforced
+    ok = ["ENSG00000100906.12", "ENSMUSG00000000001"]
+    assert validate_layer(*_rna_ids(*_good("rna", execution_mode="real"), ok)) == []

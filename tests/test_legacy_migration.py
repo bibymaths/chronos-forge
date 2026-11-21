@@ -79,12 +79,13 @@ def test_read_rejects_unknown_layer_and_missing_dir(tmp_path):
 def test_ms_requires_assertion(tmp_path):
     with pytest.raises(ContractError, match="assert_protein_level"):
         migrate_v1_to_v2(make_v1(tmp_path), tmp_path / "out", assert_protein_level=False,
-                         provenance_note="n")
+                         provenance_note="n", organism="Homo sapiens")
     assert not (tmp_path / "out").exists()
 
 
 def _migrate(tmp_path, root=None, **kw):
     root = root or make_v1(tmp_path)
+    kw.setdefault("organism", "Homo sapiens")
     return root, migrate_v1_to_v2(root, tmp_path / "out", assert_protein_level=True,
                                   provenance_note="asserted by curator", **kw)
 
@@ -129,7 +130,7 @@ def test_derived_from_digests_recorded(tmp_path):
         prov = meta["provenance"]
         assert prov["generator"] == "legacy.migrate_v1_to_v2" and prov["note"] == "asserted by curator"
         df = prov["derived_from"]
-        assert df["schema_version"] == "1" and df["path"] == str(root)
+        assert df["schema_version"] == "1" and df["path"] == str(root.resolve())  # B8
         assert df["files"][f"{v1}/logFC_matrix.csv"] == hashlib.sha256(
             (root / v1 / "logFC_matrix.csv").read_bytes()).hexdigest()
         assert f"{v1}/padj_matrix.csv" in df["files"] and "study.json" in df["files"]
@@ -138,14 +139,16 @@ def test_derived_from_digests_recorded(tmp_path):
 def test_uniprot_rna_rejected(tmp_path):
     root = make_v1(tmp_path, rna_ids=UNIP)
     with pytest.raises(ContractError, match="UniProt-keyed v1 RNA cannot be converted"):
-        migrate_v1_to_v2(root, tmp_path / "out", assert_protein_level=True, provenance_note="n")
+        migrate_v1_to_v2(root, tmp_path / "out", assert_protein_level=True, provenance_note="n",
+                         organism="Homo sapiens")
     assert not (tmp_path / "out").exists()
 
 
 def test_dest_exists_refused(tmp_path):
     root, out = _migrate(tmp_path)
     with pytest.raises(FileExistsError):
-        migrate_v1_to_v2(root, tmp_path / "out", assert_protein_level=True, provenance_note="n")
+        migrate_v1_to_v2(root, tmp_path / "out", assert_protein_level=True, provenance_note="n",
+                         organism="Homo sapiens")
 
 
 def test_dest_inside_src_refused(tmp_path):
@@ -153,7 +156,8 @@ def test_dest_inside_src_refused(tmp_path):
     before = digests(root)
     for dest in (root, root / "sub"):
         with pytest.raises(ValueError, match="inside"):
-            migrate_v1_to_v2(root, dest, assert_protein_level=True, provenance_note="n")
+            migrate_v1_to_v2(root, dest, assert_protein_level=True, provenance_note="n",
+                             organism="Homo sapiens")
     assert digests(root) == before and not (root / "sub").exists()
 
 
@@ -168,12 +172,14 @@ def test_baseline_ambiguity_rejected(tmp_path):
     d2["padj_T30"] = 1.0
     d2.to_csv(q)
     with pytest.raises(ContractError, match="baseline"):
-        migrate_v1_to_v2(root, tmp_path / "out", assert_protein_level=True, provenance_note="n")
+        migrate_v1_to_v2(root, tmp_path / "out", assert_protein_level=True, provenance_note="n",
+                         organism="Homo sapiens")
 
 
 def test_rna_only_needs_no_assertion(tmp_path):
     root = make_v1(tmp_path, with_ms=False)
-    out = migrate_v1_to_v2(root, tmp_path / "out", assert_protein_level=False, provenance_note="n")
+    out = migrate_v1_to_v2(root, tmp_path / "out", assert_protein_level=False, provenance_note="n",
+                           organism="Homo sapiens")
     assert {p.name for p in out.iterdir() if p.is_dir()} == {"rna", "combined"}
 
 
@@ -189,9 +195,36 @@ def test_converted_is_synthetic_and_cannot_pass_real(tmp_path):
 def test_cli(tmp_path):
     root = make_v1(tmp_path)
     cmd = [sys.executable, "-m", "apps.api.contracts.legacy", "--src", str(root),
-           "--outdir", str(tmp_path / "out"), "--note", "x"]
+           "--outdir", str(tmp_path / "out"), "--note", "x", "--organism", "Homo sapiens"]
     r = subprocess.run(cmd, capture_output=True, text=True)
     assert r.returncode == 2 and "assert_protein_level" in r.stderr and r.stderr.startswith("error:")
     r = subprocess.run(cmd + ["--assert-protein-level"], capture_output=True, text=True)
     assert r.returncode == 0, r.stderr
     assert (tmp_path / "out" / "oldstudy" / "study.json").exists()
+
+
+# ── final fix wave: B8 organism required, resolved derived_from.path ──
+
+
+def test_organism_required(tmp_path):
+    root = make_v1(tmp_path)
+    with pytest.raises(TypeError, match="organism"):
+        migrate_v1_to_v2(root, tmp_path / "out", assert_protein_level=True, provenance_note="n")
+    with pytest.raises(ValueError, match="organism"):
+        migrate_v1_to_v2(root, tmp_path / "out", assert_protein_level=True, provenance_note="n",
+                         organism=" ")
+    r = subprocess.run([sys.executable, "-m", "apps.api.contracts.legacy", "--src", str(root),
+                        "--outdir", str(tmp_path / "out"), "--note", "x", "--assert-protein-level"],
+                       capture_output=True, text=True)
+    assert r.returncode == 2 and "--organism" in r.stderr
+    assert not (tmp_path / "out").exists()
+
+
+def test_derived_from_path_is_resolved_absolute(tmp_path, monkeypatch):
+    make_v1(tmp_path)
+    monkeypatch.chdir(tmp_path)
+    out = migrate_v1_to_v2("v1root/oldstudy", tmp_path / "out", assert_protein_level=True,
+                           provenance_note="n", organism="Mus musculus")
+    meta = json.loads((out / "protein" / "layer.json").read_text())
+    assert meta["provenance"]["derived_from"]["path"] == str((tmp_path / "v1root/oldstudy").resolve())
+    assert meta["organism"] == "Mus musculus"

@@ -229,3 +229,43 @@ def test_study_root_has_umask_default_mode(tmp_path):
     umask = os.umask(0)
     os.umask(umask)
     assert (root.stat().st_mode & 0o777) == (0o777 & ~umask)
+
+
+# ── final fix wave: B5 layer summary, B7 phospho rejected features ───
+
+
+def test_layer_summary_records_organism_estimand_validation(tmp_path):
+    kw = {f"{l}_dir": _bundle_dir(tmp_path, l) for l in LAYER_IDS}
+    data = json.loads((prepare_study_dir("S", tmp_path / "studies", **kw) / "study.json").read_text())
+    for l in LAYER_IDS:
+        assert data["layers"][l]["organism"] == "Homo sapiens"
+        assert data["layers"][l]["scientific_validation"] == "not_validated"
+    assert data["layers"]["phospho"]["estimand"] == "site_abundance_unadjusted"
+    assert data["layers"]["protein"]["estimand"] is None
+
+
+def _rejected(d, name="phospho_rejected_features.tsv"):
+    p = d / name
+    p.write_text("source_site_id\tLabel\treason\nQ04206_K310\tT60_vs_T0\tnon-STY residue 'K'\n")
+    return p
+
+
+def test_phospho_rejected_features_copied(tmp_path):
+    d = _bundle_dir(tmp_path, "phospho")
+    src = _rejected(d)
+    root = prepare_study_dir("S", tmp_path / "studies", phospho_dir=d)
+    assert (root / "phospho" / "rejected_features.tsv").read_bytes() == src.read_bytes()
+
+
+def test_phospho_without_rejected_file_ok(tmp_path):
+    root = prepare_study_dir("S", tmp_path / "studies", phospho_dir=_bundle_dir(tmp_path, "phospho"))
+    assert not (root / "phospho" / "rejected_features.tsv").exists()
+
+
+def test_phospho_multiple_rejected_files_error(tmp_path):
+    d = _bundle_dir(tmp_path, "phospho")
+    _rejected(d)
+    _rejected(d, "other_rejected_features.tsv")
+    with pytest.raises(ValueError, match="rejected_features"):
+        prepare_study_dir("S", tmp_path / "studies", phospho_dir=d)
+    assert not (tmp_path / "studies" / "S").exists()

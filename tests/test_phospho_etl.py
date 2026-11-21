@@ -40,7 +40,7 @@ def test_isoform_recorded(bundle):
     assert fmd.loc["Q04206_S536", "isoform"] == ""
     assert fmd.loc["Q04206_S536", "localization_class"] == "not_reported_by_source"
     assert fmd.loc["Q04206_S536", "localization_prob"] == ""
-    assert fmd.loc["Q04206_S536", "mapping_status"] == "site_resolved"
+    assert fmd.loc["Q04206_S536", "mapping_status"] == "site_assigned_unfiltered_localization"
 
 
 def test_rejections_written(tmp_path):
@@ -185,3 +185,10 @@ def test_bad_estimand():
 def test_wrong_baseline_reference(tmp_path):
     with pytest.raises(ValueError, match="baseline"):
         phospho_site_to_matrix(PTM, "T5", estimand="unadjusted")
+
+
+def test_phospho_sample_enrichment_recorded(tmp_path):
+    b = phospho_site_to_matrix(PTM, "T0", estimand="unadjusted")
+    assert b.meta.provenance["sample_enrichment"] == "unknown"
+    b = phospho_site_to_matrix(PTM, "T0", estimand="unadjusted", sample_enrichment="phospho")
+    assert b.meta.provenance["sample_enrichment"] == "phospho"

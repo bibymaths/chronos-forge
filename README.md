@@ -177,9 +177,9 @@ export LOG_DIR=${HPC_STORAGE}/logs
 | Command | Description |
 |---------|-------------|
 | `bash run_pipeline.sh --help` | Show full usage |
-| `bash run_pipeline.sh --study-id PXD028735 --layer protein --ms-time-unit minutes` | Run all 5 phases |
-| `bash run_pipeline.sh --study-id PXD028735 --layer protein --dry-run` | Dry-run all phases |
-| `bash run_pipeline.sh --study-id PXD028735 --layer protein --skip-phases 1,2` | Skip phases 1 and 2 |
+| `bash run_pipeline.sh --study-id PXD028735 --layer protein --execution-mode real --ms-time-unit minutes --organism "Homo sapiens" --ms-enrichment none` | Run all 5 phases on real data (see [§8](#run_pipelinesh) for the real-mode flags) |
+| `bash run_pipeline.sh --study-id TEST001 --layer protein --dry-run` | Dry-run all phases (default `--execution-mode synthetic`) |
+| `bash run_pipeline.sh --study-id PXD028735 --layer protein --execution-mode real --ms-time-unit minutes --organism "Homo sapiens" --ms-enrichment none --skip-phases 1,2` | Real run, skipping phases 1 and 2 |
 
 ### Nextflow pipelines
 
@@ -480,19 +480,29 @@ End-to-end orchestrator that runs all five phases sequentially for one study.
 
 ```bash
 bash run_pipeline.sh --help
-bash run_pipeline.sh --study-id PXD028735 --layer protein --ms-time-unit minutes
-bash run_pipeline.sh --study-id PXD028735 --layer protein --ms-time-unit hours --organism "Mus musculus"
-bash run_pipeline.sh --study-id PXD028735 --layer protein --ms-time-unit minutes --skip-phases 1,2
-bash run_pipeline.sh --study-id PXD028735 --layer protein --dry-run
+bash run_pipeline.sh --study-id TEST001 --layer protein --dry-run
+bash run_pipeline.sh --study-id PXD028735 --layer protein --execution-mode real --ms-time-unit minutes --organism "Homo sapiens" --ms-enrichment none
+bash run_pipeline.sh --study-id PXD028735 --layer protein --execution-mode real --ms-time-unit hours --organism "Mus musculus" --ms-enrichment none
+bash run_pipeline.sh --study-id PXD028735 --layer protein --execution-mode real --ms-time-unit minutes --organism "Homo sapiens" --ms-enrichment none --skip-phases 1,2
 ```
+
+The default `--execution-mode` is `synthetic`, so an unflagged run is recorded as
+synthetic. **Real runs must pass `--execution-mode real` together with
+`--ms-time-unit`, `--organism` and `--ms-enrichment none`**; the script exits with
+an error before any phase if one is missing (Phase 4 needs them). `--ms-enrichment
+none` is a curator assertion that the MS input for the protein layer is an
+unenriched (global-proteome) acquisition: the protein and phospho layers must come
+from separate acquisitions, and a protein roll-up of phospho-enriched evidence is not
+global protein abundance.
 
 | Argument | Required | Description |
 |----------|----------|-------------|
 | `--study-id ID` | Yes | PRIDE/GEO accession or internal study ID |
 | `--layer protein` | Yes | MS quantification layer. `--layer phospho` is rejected: exit status 2 before any phase starts, because the MS pipeline has no validated site-level statistical route and protein statistics must never be stored as phospho |
-| `--organism "NAME"` | No | Species (default: `Homo sapiens`) |
+| `--execution-mode synthetic\|real` | No | Provenance mode recorded in layer sidecars (default: `synthetic`; real runs must pass `real`) |
+| `--organism "NAME"` | Real mode | Species; required with `--execution-mode real` (no default). Synthetic runs default to `Homo sapiens` |
 | `--ms-time-unit minutes\|hours\|days` | Real mode | Unit of the MS timepoint labels (e.g. `T60`); required for Phase 4 when `--execution-mode real` |
-| `--execution-mode synthetic\|real` | No | Provenance mode recorded in layer sidecars (default: `real`) |
+| `--ms-enrichment none\|phospho\|unknown` | Real mode | Enrichment of the MS acquisition feeding the protein layer (default `unknown`), passed to the ETL as `--sample-enrichment`. Real runs require `none` |
 | `--source-dataset NAME` | No | Source dataset label recorded in sidecars (default: the study id) |
 | `--dry-run` | No | Print commands without executing |
 | `--skip-phases LIST` | No | Comma-separated phases to skip, e.g. `1,3` |
@@ -546,6 +556,9 @@ python etl/clean_to_timeseries.py \
     --out_prefix results/clean/protein/protein \
     --study_type protein \
     --time-unit  minutes \
+    --organism   "Homo sapiens" \
+    --sample-enrichment none \
+    --source-dataset PXD028735 \
     --execution-mode real
 
 # RNA layer (DESeq2 contrasts; Ensembl gene IDs are the primary feature_id,
@@ -557,6 +570,8 @@ python etl/clean_to_timeseries.py \
     --baseline   T0 \
     --out_prefix results/clean/rna/rna \
     --time-unit  hours \
+    --organism   "Homo sapiens" \
+    --source-dataset GSE150318 \
     --execution-mode real
 ```
 
@@ -568,15 +583,33 @@ python etl/clean_to_timeseries.py \
 | `--idmap PATH` | RNA only | Ensembl/UniProt/symbol crosswalk TSV. Accepted but ignored (with a warning) for `ms` |
 | `--baseline LABEL` | No (default `T0`) | Baseline timepoint label |
 | `--study_type protein\|phospho` | No (default `protein`) | MS only; `phospho` is rejected for protein-level MSstats output |
-| `--organism NAME` | No (default `Homo sapiens`) | Recorded in `layer.json` |
+| `--organism NAME` | Real mode | Recorded in `layer.json`; required with `--execution-mode real` (no default), synthetic default `Homo sapiens` |
 | `--time-unit minutes\|hours\|days\|unknown` | No (default `unknown`) | Unit of the timepoint labels; never inferred |
-| `--source-dataset NAME` | No (default `SYNTHETIC`) | Source dataset label |
+| `--source-dataset NAME` | No (default `SYNTHETIC`) | Source dataset label; `SYNTHETIC` (any case) is rejected as a placeholder in real mode |
 | `--execution-mode synthetic\|real` | No (default `synthetic`) | Provenance mode; synthetic/stub output is never validated data |
 | `--estimand unadjusted\|protein_adjusted` | `phospho_site` only | Which MSstatsPTM model the input holds |
 | `--lfc-shrinkage VALUE` | No (default `unknown`) | RNA only: `none\|apeglm\|ashr\|normal\|unknown` |
+| `--sample-enrichment none\|phospho\|unknown` | No (default `unknown`) | `ms`/`phospho_site` only: enrichment of the MS acquisition, recorded as `provenance.sample_enrichment`. A real-mode protein layer is rejected unless it is `none` |
 
 Baseline columns (`logFC=0`, `padj=1`) are derived placeholders recorded as
 such in `layer.json`, not differential tests. Missing values stay NaN.
+
+Input contrasts are checked before anything is written: a measured contrast at the
+baseline timepoint (e.g. `TNF_T0 vs CTRL_T0`), a label without a contrast separator,
+a reference other than `--baseline`, differing condition prefixes
+(`TNF_T60 vs CTRL_T0`), or two labels for the same physical time (`T60` and `T60m`)
+raise an error. A layer with no surviving rows is an error; timepoints whose rows were
+all excluded are listed in `provenance.dropped_timepoints`. In real mode, RNA
+`feature_id`s must be Ensembl gene IDs (optionally versioned, `ENSG….N`; the version
+is stripped only for the crosswalk lookup, and `provenance.versioned_gene_ids` counts
+them).
+
+Phospho (`phospho_site`) feature metadata has `mapping_status =
+site_assigned_unfiltered_localization`: sites are MaxQuant best-localization
+assignments and **no localization-probability filter is applied**. Site strings that
+cannot be keyed, or several source strings that canonicalize to the same site key, are
+rejected (never merged) and written one row per input row to
+`<out_prefix>_rejected_features.tsv` (`source_site_id`, `Label`, `reason`).
 
 ### Database write (Phase 5)
 
@@ -630,6 +663,9 @@ Breaking changes:
 5. The HTTP body sent by `db_write.py` is schema 2.0.
 6. `run_pipeline.sh --layer phospho` exits with status 2: the MS pipeline's
    default route is protein-level and must never be stored as phospho.
+7. `run_pipeline.sh` defaults to `--execution-mode synthetic`; real runs must pass
+   `--execution-mode real --ms-time-unit … --organism … --ms-enrichment none`.
+8. The legacy converter requires `--organism` (no default).
 
 Scientific status, stated plainly:
 
@@ -639,7 +675,17 @@ Scientific status, stated plainly:
   it was written against the MSstatsPTM 2.14.0 manual while the container is pinned
   to 2.12.0, and it has never run on real data.
 - Synthetic/stub outputs are marked `synthetic` and are not experimental results.
-- The combined view is a non-integrated block-diagonal union.
+- The combined view is a non-integrated block-diagonal union. `integration.status =
+  compatible` is refused when any layer is synthetic, has `time_unit=unknown`, or the
+  layers differ in organism, time unit or execution mode.
+- Protein and phospho layers must come from **separate acquisitions**: a protein
+  roll-up of phospho-enriched evidence is not global protein abundance. The protein
+  layer records `provenance.sample_enrichment`, and a real-mode protein layer is
+  rejected unless it is `none`.
+- Phospho sites are MaxQuant best-localization assignments with no
+  localization-probability filter (`mapping_status =
+  site_assigned_unfiltered_localization`). The assembler copies the phospho ETL's
+  `*_rejected_features.tsv` into `<study>/phospho/rejected_features.tsv`.
 
 Legacy v1 studies (`ms/` + `rna/`, unversioned `study.json`) stay on disk
 unchanged and are readable via `apps.api.contracts.legacy.read_v1_study`. To get a
@@ -651,14 +697,17 @@ python -m apps.api.contracts.legacy \
     --outdir studies_v2 \
     --assert-protein-level \
     --note   "converted from v1; ms asserted protein-level by curator" \
-    [--organism "Homo sapiens"]
+    --organism "Homo sapiens"
 ```
 
 `ms` becomes `protein` only with `--assert-protein-level`; a `phospho` layer is
 never created. v1 `rna` is converted only if its IDs are Ensembl (UniProt-keyed v1
-RNA is rejected). Converted layers get `time_unit=unknown`,
+RNA is rejected). `--organism` is required (v1 recorded none). The time unit is
+resolved from the timepoint labels when they carry one (`T6h` → `hours`); bare labels
+such as `T60` give `time_unit=unknown`. Converted layers get
 `execution_mode=synthetic`, `scientific_validation=not_validated` and record
-`derived_from` with SHA-256 hashes of the source files.
+`derived_from` (the resolved absolute source path and SHA-256 hashes of the source
+files).
 
 ### HPC storage scripts
 
@@ -856,11 +905,14 @@ python data/idmap/build_idmap.py
 
 ### Run one dataset analysis
 ```bash
+# --ms-enrichment none asserts the MS input is an unenriched (global-proteome) acquisition
 bash run_pipeline.sh \
     --study-id PXD028735 \
     --layer    protein \
+    --execution-mode real \
     --ms-time-unit minutes \
-    --organism "Homo sapiens"
+    --organism "Homo sapiens" \
+    --ms-enrichment none
 ```
 
 ### Validate outputs
@@ -969,7 +1021,7 @@ nextflow run ms_pipeline/main.nf -profile conda ...
 ### `run_pipeline.sh` fails at Phase N
 Use `--skip-phases` to bypass already-completed phases:
 ```bash
-bash run_pipeline.sh --study-id PXD028735 --layer protein --ms-time-unit minutes --skip-phases 1,2,3
+bash run_pipeline.sh --study-id PXD028735 --layer protein --execution-mode real --ms-time-unit minutes --organism "Homo sapiens" --ms-enrichment none --skip-phases 1,2,3
 ```
 
 ---

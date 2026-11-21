@@ -126,8 +126,13 @@ def _convert_layer(name, lfc, padj, v1_study_id, provenance, organism, relpath) 
 
 
 def migrate_v1_to_v2(src: Path, dest_outdir: Path, *, assert_protein_level: bool,
-                     provenance_note: str, organism: str = "Homo sapiens") -> Path:
-    """Write a NEW schema-2.0 study ``dest_outdir/<study_id>`` from the v1 study at ``src``."""
+                     provenance_note: str, organism: str) -> Path:
+    """Write a NEW schema-2.0 study ``dest_outdir/<study_id>`` from the v1 study at ``src``.
+
+    ``organism`` is required: v1 studies recorded none, so the curator must state it.
+    """
+    if not isinstance(organism, str) or not organism.strip():
+        raise ValueError("organism is required (v1 studies recorded none; no default)")
     src = Path(src)
     dest_outdir = Path(dest_outdir)
     src_r, dest_r = src.resolve(), dest_outdir.resolve()
@@ -152,7 +157,7 @@ def migrate_v1_to_v2(src: Path, dest_outdir: Path, *, assert_protein_level: bool
         provenance = {
             "generator": "legacy.migrate_v1_to_v2", "git_commit": commit, "note": provenance_note,
             "inputs": {k: v for k, v in digests.items() if k == "study.json" or k.startswith(f"{name}/")},
-            "derived_from": {"schema_version": "1", "path": str(src), "files": digests},
+            "derived_from": {"schema_version": "1", "path": str(src_r), "files": digests},
         }
         bundles[name] = _convert_layer(name, lfc, padj, study_id, provenance, organism,
                                        f"{name}/logFC_matrix.csv")
@@ -176,7 +181,7 @@ def main(argv: list[str] | None = None) -> Path:
     ap.add_argument("--assert-protein-level", dest="assert_protein_level", action="store_true",
                     help="assert the v1 'ms' data is protein-level quantification")
     ap.add_argument("--note", required=True, help="provenance note recorded in each layer")
-    ap.add_argument("--organism", default="Homo sapiens")
+    ap.add_argument("--organism", required=True, help="organism of the v1 study (required; v1 recorded none)")
     a = ap.parse_args(argv)
     return migrate_v1_to_v2(Path(a.src), Path(a.outdir), assert_protein_level=a.assert_protein_level,
                             provenance_note=a.note, organism=a.organism)

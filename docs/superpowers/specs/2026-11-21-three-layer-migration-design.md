@@ -86,6 +86,7 @@ Common columns: `feature_id, source_id, id_namespace, mapping_status, provenance
 - phospho: `protein_accession, isoform, residues, positions, multiplicity, localization_prob, localization_class,
   source_site_id, global_protein, organism`. `residues`/`positions` are `;`-joined for multi-site features.
   `localization_prob` empty and `localization_class = "not_reported_by_source"` when the source does not report it.
+  `mapping_status ∈ {site_assigned_unfiltered_localization}` (renamed from `site_resolved` in the final fix wave: MaxQuant best-localization assignments, no localization-probability filter applied).
 - rna: `ensembl_gene_id, gene_symbol, uniprot_crosswalk` (`;`-joined), `crosswalk_status ∈ {unique, multiple, none}`,
   `shared_uniprot` (`true` when the UniProt is also mapped from another Ensembl gene).
 

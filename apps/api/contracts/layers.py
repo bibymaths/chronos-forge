@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import re
 from dataclasses import dataclass, fields
 from typing import Any, Mapping, Sequence
 
@@ -50,11 +51,21 @@ FEATURE_MD_COLUMNS: dict[str, tuple[str, ...]] = {
     + ("ensembl_gene_id", "gene_symbol", "uniprot_crosswalk", "crosswalk_status", "shared_uniprot"),
 }
 
+# phospho: sites are MaxQuant best-localization assignments as reported by MSstatsPTM;
+# no localization-probability filter is applied anywhere in this pipeline.
 MAPPING_STATUS = {
     "protein": ("unique", "protein_group"),
-    "phospho": ("site_resolved",),
+    "phospho": ("site_assigned_unfiltered_localization",),
     "rna": ("primary_id",),
 }
+
+# Sample enrichment of the MS acquisition a protein/phospho layer was quantified from
+# (recorded as provenance["sample_enrichment"]). A protein roll-up of phospho-enriched
+# evidence is not global protein abundance, so real protein layers require "none".
+SAMPLE_ENRICHMENTS = ("none", "phospho", "unknown")
+
+# Ensembl gene ID, optionally versioned (ENSG00000100906 / ENSG00000100906.12).
+ENSEMBL_GENE_ID_RE = re.compile(r"^ENS[A-Z]*G\d{11}(\.\d+)?$")
 
 
 class ContractError(ValueError):

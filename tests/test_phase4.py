@@ -285,7 +285,8 @@ def test_protein_group_kept_whole(tmp_path):
 def test_real_mode_requires_time_unit(tmp_path):
     p = _write_ms(tmp_path, [_row("P1", "T60_vs_T0")])
     with pytest.raises(ContractError, match="time_unit"):
-        ms_to_matrix(str(p), execution_mode="real", source_dataset="PXD000000")
+        ms_to_matrix(str(p), execution_mode="real", source_dataset="PXD000000",
+                     organism="Homo sapiens", sample_enrichment="none")
 
 
 def test_baseline_declared(ms_csv):
@@ -416,3 +417,66 @@ def test_duplicate_physical_time_rejected(tmp_path, a, b):
     p = _write_ms(tmp_path, [_row("P1", f"{a}_vs_T0"), _row("P2", f"{b}_vs_T0")])
     with pytest.raises(ValueError, match="duplicate physical time"):
         ms_to_matrix(str(p), time_unit="minutes")
+
+
+
+# ── final fix wave: B2 organism, B3 enrichment, B9 versioned Ensembl, C2 CLI ──
+
+ETL = ROOT / "etl" / "clean_to_timeseries.py"
+
+
+def test_real_mode_requires_organism(tmp_path):
+    p = _write_ms(tmp_path, [_row("P1", "T60_vs_T0")])
+    with pytest.raises(ValueError, match="organism"):
+        ms_to_matrix(str(p), execution_mode="real", source_dataset="PXD1", time_unit="minutes",
+                     sample_enrichment="none")
+    assert ms_to_matrix(str(p)).meta.organism == "Homo sapiens"  # synthetic default
+
+
+def test_cli_real_mode_requires_organism(tmp_path):
+    import subprocess
+    p = _write_ms(tmp_path, [_row("P1", "T60_vs_T0")])
+    base = [sys.executable, str(ETL), "--mode", "ms", "--input", str(p), "--out_prefix",
+            str(tmp_path / "o"), "--execution-mode", "real", "--time-unit", "minutes",
+            "--source-dataset", "PXD1", "--sample-enrichment", "none"]
+    r = subprocess.run(base, capture_output=True, text=True)
+    assert r.returncode == 2 and "--organism" in r.stderr
+    r = subprocess.run(base + ["--organism", "Homo sapiens"], capture_output=True, text=True)
+    assert r.returncode == 0, r.stderr
+
+
+def test_ms_sample_enrichment_recorded(tmp_path):
+    p = _write_ms(tmp_path, [_row("P1", "T60_vs_T0")])
+    assert ms_to_matrix(str(p)).meta.provenance["sample_enrichment"] == "unknown"
+    b = ms_to_matrix(str(p), sample_enrichment="phospho")
+    assert b.meta.provenance["sample_enrichment"] == "phospho"
+    with pytest.raises(ValueError, match="sample_enrichment"):
+        ms_to_matrix(str(p), sample_enrichment="bogus")
+
+
+def test_real_protein_from_enriched_samples_rejected(tmp_path):
+    p = _write_ms(tmp_path, [_row("P1", "T60_vs_T0")])
+    kw = dict(execution_mode="real", source_dataset="PXD1", time_unit="minutes", organism="Homo sapiens")
+    for enr in ("phospho", "unknown"):
+        with pytest.raises(ContractError, match="enriched"):
+            ms_to_matrix(str(p), sample_enrichment=enr, **kw)
+    assert ms_to_matrix(str(p), sample_enrichment="none", **kw).meta.execution_mode == "real"
+
+
+def test_versioned_ensembl_crosswalk_and_count(tmp_path):
+    d = _write_deseq(tmp_path, {
+        "gene_id": ["ENSG00000100906.12", "ENSG00000109320"],
+        "log2FoldChange": [1.0, 2.0], "padj": [0.01, 0.02]})
+    b = _rna(d)
+    assert list(b.lfc.index) == ["ENSG00000100906.12", "ENSG00000109320"]  # primary id verbatim
+    assert b.feature_md.loc["ENSG00000100906.12", "uniprot_crosswalk"] == "P25963"
+    assert b.feature_md.loc["ENSG00000100906.12", "ensembl_gene_id"] == "ENSG00000100906.12"
+    assert b.meta.provenance["versioned_gene_ids"] == 1
+
+
+def test_real_rna_rejects_non_ensembl_ids(tmp_path):
+    d = _write_deseq(tmp_path, {
+        "gene_id": ["ENSG00000100906", "ENSG_TEST_UNMAPPED"],
+        "log2FoldChange": [1.0, 2.0], "padj": [0.01, 0.02]})
+    with pytest.raises(ContractError, match="Ensembl"):
+        _rna(d, execution_mode="real", source_dataset="GSE1", organism="Homo sapiens")

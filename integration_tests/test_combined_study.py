@@ -291,6 +291,11 @@ def test_three_layer_study_from_stubs(tmp_path):
     manifest = json.loads((study / "study.json").read_text())
     assert set(manifest["layers"]) == {"protein", "phospho", "rna"}
 
+    # B7: the per-row rejected-features file travels with the phospho layer.
+    assert (study / "phospho/rejected_features.tsv").read_bytes() == \
+        (phospho_dir / "phospho_rejected_features.tsv").read_bytes()
+    assert manifest["layers"]["phospho"]["scientific_validation"] == "not_validated"
+
     for layer_json in (phospho_dir / "phospho_layer.json", study / "phospho/layer.json"):
         phospho_meta = json.loads(layer_json.read_text())
         assert phospho_meta["scientific_validation"] == "not_validated"

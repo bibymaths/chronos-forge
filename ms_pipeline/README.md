@@ -56,14 +56,14 @@ nextflow run ms_pipeline/main.nf -profile docker,test
 - `--raw_dir PATH` — directory with `.raw` files
 - `--fasta PATH` — proteome FASTA file
 - `--annotation PATH` — MSstats annotation CSV
-- `--contrasts PATH` — contrasts CSV
+- `--contrasts PATH` — contrasts CSV (`Name,Numerator,Denominator`, read as character). Every row must have `Name` equal to `<num_time>_vs_<den_time>`, the time tokens (last `_`-separated token) of `Numerator`/`Denominator` (e.g. `T60_vs_T0,TNF_T60,TNF_T0`); otherwise `msstats_compare.R` / `msstatsptm_compare.R` stop before loading MSstats (shared check in `bin/check_contrasts.R`).
 
 ### Optional arguments
 - `--mqpar PATH` — MaxQuant XML template (default: `conf/mqpar_template.xml`)
 - `--outdir PATH` — results root (default: `results`)
 - `--phospho BOOL` — (stub/test only) whether the MaxQuant stub emits `Phospho (STY)Sites.txt` (default: `true`). This file is **ignored** by `msstats_format.R`: it is not site-level group-comparison evidence.
 - `--phospho_route none|msstatsptm` — site-level phosphorylation route (default: `none`, which runs nothing extra). `msstatsptm` runs `bin/msstatsptm_compare.R` (MSstatsPTM `MaxQtoMSstatsPTMFormat` → `dataSummarizationPTM` → `groupComparisonPTM`) on the MaxQuant `evidence.txt`; any other value is an error. **Unvalidated scaffold**: written against the MSstatsPTM 2.14.0 manual, pinned container ships 2.12.0, argument compatibility unverified, never run on real data.
-- `--ptm_global_evidence PATH`, `--ptm_global_protein_groups PATH`, `--ptm_global_annotation PATH` — optional unmodified global-profiling run for the protein-adjusted estimate; give all three or none (partial sets are an error).
+- `--ptm_global_evidence PATH`, `--ptm_global_protein_groups PATH`, `--ptm_global_annotation PATH` — optional unmodified global-profiling run for the protein-adjusted estimate; give all three or none (partial sets are an error). The global run must be a **separate, unenriched acquisition**: `msstatsptm_compare.R` stops if the global evidence file has the same content (md5) as the PTM evidence.
 - `--qc_min_ms2 INT` — minimum MS2 spectrum count threshold (default: `1000`)
 - `--qc_min_tic FLOAT` — minimum TIC threshold (default: `1e6`)
 - `-profile PROFILE` — `docker`, `test`, or comma-joined (e.g. `docker,test`)
@@ -124,6 +124,8 @@ cat work/<hash>/.command.err
 - Pipeline **exits with error** if no `.raw` files are found in `--raw_dir`.
 - Pipeline **exits with error** if `--phospho_route` is not `none`/`msstatsptm`, or if only some of the `--ptm_global_*` inputs are given.
 - `-stub-run` outputs (including the 3-site MSstatsPTM stub) are synthetic placeholders that test orchestration only; they are not MSstats/MSstatsPTM results.
+- Protein and phospho layers must come from **separate acquisitions**. `fold_changes.csv` is a protein-level roll-up of whatever `evidence.txt` was given: if the raw files are phospho-enriched, it is **not** global protein abundance and must not become a real protein layer (the ETL records `--sample-enrichment`, and a real-mode protein layer is rejected unless it is `none`).
+- MSstatsPTM sites are MaxQuant best-localization assignments; **no localization-probability filter is applied** (the phospho layer's `mapping_status` is `site_assigned_unfiltered_localization`).
 - Re-runs should use a new `--outdir` path (new `analysis_id` or `pipeline_version`) to avoid overwriting.
 - The `test` profile sets `params.outdir = "results/ms_test"` and uses toy data from `data/ms/`.
 - Docker images: `proteowizard:3.0.19302`, `maxquant/maxquant:2.4.2`, see `conf/docker.config` for full list.

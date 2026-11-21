@@ -18,7 +18,9 @@ import pandas as pd  # noqa: E402
 
 from apps.api.contracts.bundle import LayerBundle, sha256_file, write_bundle  # noqa: E402
 from apps.api.contracts.feature_md import protein_feature_md  # noqa: E402
-from apps.api.contracts.layers import FEATURE_MD_COLUMNS, new_layer_meta  # noqa: E402
+from apps.api.contracts.layers import (  # noqa: E402
+    ENSEMBL_GENE_ID_RE, FEATURE_MD_COLUMNS, SAMPLE_ENRICHMENTS, new_layer_meta,
+)
 from apps.api.contracts.phosphosite import SiteKey, SiteRejection, parse_site_key  # noqa: E402
 from apps.api.contracts.timepoints import (  # noqa: E402,F401
     contrast_sides, order_timepoints, parse_time_value, split_condition,
@@ -58,6 +60,24 @@ def load_crosswalk(path) -> pd.DataFrame:
                                           "crosswalk_status", "shared_uniprot"])
     out.index.name = "ensembl_gene_id"
     return out
+
+DEFAULT_SYNTHETIC_ORGANISM = "Homo sapiens"
+
+
+def resolve_organism(organism: str | None, execution_mode: str) -> str:
+    """Synthetic runs default to Homo sapiens; real runs must state the organism."""
+    if organism is not None and organism.strip():
+        return organism
+    if execution_mode == "real":
+        raise ValueError("organism is required when execution_mode='real' (no default; pass --organism)")
+    return DEFAULT_SYNTHETIC_ORGANISM
+
+
+def check_sample_enrichment(value: str) -> str:
+    if value not in SAMPLE_ENRICHMENTS:
+        raise ValueError(f"sample_enrichment must be one of {SAMPLE_ENRICHMENTS}, got {value!r}")
+    return value
+
 
 def parse_timepoint(label, baseline="T0"):
     # "TNF_T60 vs TNF_T0" → "T60"
@@ -149,8 +169,16 @@ def long_to_bundle(long: pd.DataFrame, feature_md: pd.DataFrame, *, layer_id: st
 
 
 def ms_to_matrix(csv_path, idmap_path=None, baseline="T0", out_prefix=None, study_type="protein",
-                 *, organism="Homo sapiens", time_unit="unknown", source_dataset="SYNTHETIC",
-                 execution_mode="synthetic") -> LayerBundle:
+                 *, organism=None, time_unit="unknown", source_dataset="SYNTHETIC",
+                 execution_mode="synthetic", sample_enrichment="unknown") -> LayerBundle:
+    """MSstats protein-level output -> protein layer bundle.
+
+    ``sample_enrichment`` describes the MS acquisition (none|phospho|unknown); real
+    protein layers require ``none`` (a roll-up of phospho-enriched evidence is not
+    global protein abundance).
+    """
+    organism = resolve_organism(organism, execution_mode)
+    check_sample_enrichment(sample_enrichment)
     if study_type != "protein":
         raise ValueError("protein-level MSstats output cannot be a phospho layer "
                          f"(study_type={study_type!r}); site-level quantification is a separate route")
@@ -191,15 +219,21 @@ def ms_to_matrix(csv_path, idmap_path=None, baseline="T0", out_prefix=None, stud
             provenance={"generator": "etl/clean_to_timeseries.py", "git_commit": _git_commit(),
                         "inputs": {base: sha256_file(Path(csv_path))},
                         "excluded_model_issues": excluded,
-                        "dropped_timepoints": dropped_timepoints(all_tps, df["timepoint"])}))
+                        "dropped_timepoints": dropped_timepoints(all_tps, df["timepoint"]),
+                        "sample_enrichment": sample_enrichment}))
     if out_prefix is not None:
         write_bundle(bundle, Path(out_prefix))
     return bundle
 
 def rna_to_matrix(contrast_dir, idmap_path, baseline, out_prefix=None, *,
-                  organism="Homo sapiens", time_unit="unknown", source_dataset="SYNTHETIC",
+                  organism=None, time_unit="unknown", source_dataset="SYNTHETIC",
                   execution_mode="synthetic", lfc_shrinkage="unknown") -> LayerBundle:
-    """DESeq2 contrast results -> RNA layer bundle. Ensembl gene IDs stay the primary feature_id."""
+    """DESeq2 contrast results -> RNA layer bundle. Ensembl gene IDs stay the primary feature_id.
+
+    A versioned Ensembl ID (ENSG….N) is kept verbatim as feature_id; only the crosswalk
+    lookup strips the ``.N`` version suffix.
+    """
+    organism = resolve_organism(organism, execution_mode)
     tsv_files = sorted(Path(contrast_dir).glob("*.deseq2.results.tsv"))
     if not tsv_files:
         raise ValueError(f"No *.deseq2.results.tsv files found in {contrast_dir}")
@@ -224,7 +258,9 @@ def rna_to_matrix(contrast_dir, idmap_path, baseline, out_prefix=None, *,
         }))
     long = pd.concat(frames, ignore_index=True)
     ids = list(dict.fromkeys(long["feature_id"]))
-    x = xw.reindex(ids)
+    versioned = [i for i in ids if ENSEMBL_GENE_ID_RE.match(i) and "." in i]
+    x = xw.reindex([i.rsplit(".", 1)[0] if i in versioned else i for i in ids])
+    x.index = pd.Index(ids)
     known = x["crosswalk_status"].notna()
     md = pd.DataFrame({
         "source_id": ids,
@@ -246,19 +282,23 @@ def rna_to_matrix(contrast_dir, idmap_path, baseline, out_prefix=None, *,
             source_dataset=source_dataset, execution_mode=execution_mode,
             lfc_shrinkage=lfc_shrinkage,
             provenance={"generator": "etl/clean_to_timeseries.py", "git_commit": _git_commit(),
-                        "inputs": inputs}))
+                        "inputs": inputs, "versioned_gene_ids": len(versioned)}))
     if out_prefix is not None:
         write_bundle(bundle, Path(out_prefix))
     return bundle
 
 def phospho_site_to_matrix(csv_path, baseline="T0", out_prefix=None, *, estimand: str,
-                           organism="Homo sapiens", time_unit="unknown", source_dataset="SYNTHETIC",
-                           execution_mode="synthetic") -> LayerBundle:
+                           organism=None, time_unit="unknown", source_dataset="SYNTHETIC",
+                           execution_mode="synthetic", sample_enrichment="unknown") -> LayerBundle:
     """MSstatsPTM groupComparisonPTM output -> phospho (site-level) layer bundle.
 
     Software contract only: the layer is always scientific_validation="not_validated".
     Unparseable/ambiguous site strings are rejected (never keyed) and reported.
+    Sites are MaxQuant best-localization assignments; no localization-probability
+    filter is applied (mapping_status "site_assigned_unfiltered_localization").
     """
+    organism = resolve_organism(organism, execution_mode)
+    check_sample_enrichment(sample_enrichment)
     if estimand not in PTM_ESTIMANDS:
         raise ValueError(f"unknown estimand {estimand!r}; expected one of {sorted(PTM_ESTIMANDS)}")
     layer_estimand, method = PTM_ESTIMANDS[estimand]
@@ -334,7 +374,7 @@ def phospho_site_to_matrix(csv_path, baseline="T0", out_prefix=None, *, estimand
         k = sk[n]
         rows.append({
             "feature_id": fid, "source_id": k.source_site_id, "id_namespace": "site_key_v1",
-            "mapping_status": "site_resolved", "provenance": f"msstatsptm:{base}",
+            "mapping_status": "site_assigned_unfiltered_localization", "provenance": f"msstatsptm:{base}",
             "protein_accession": k.accession, "isoform": k.isoform or "",
             "residues": ";".join(k.residues), "positions": ";".join(str(p) for p in k.positions),
             "multiplicity": str(k.multiplicity), "localization_prob": "",
@@ -355,7 +395,8 @@ def phospho_site_to_matrix(csv_path, baseline="T0", out_prefix=None, *, estimand
                         "excluded_model_issues": excluded,
                         "rejected_rows": len(rej),
                         "rejected_features": int(rej["source_site_id"].nunique()),
-                        "dropped_timepoints": dropped_timepoints(all_tps, df["timepoint"])}))
+                        "dropped_timepoints": dropped_timepoints(all_tps, df["timepoint"]),
+                        "sample_enrichment": sample_enrichment}))
     if out_prefix is not None:
         write_bundle(bundle, Path(out_prefix))
         rej.to_csv(f"{out_prefix}_rejected_features.tsv", sep="\t", index=False)
@@ -371,7 +412,8 @@ if __name__ == "__main__":
     p.add_argument("--out_prefix", required=True)
     p.add_argument("--study_type", default="protein", choices=["protein", "phospho"],
                    help="MS only; 'phospho' is rejected for protein-level MSstats output")
-    p.add_argument("--organism", default="Homo sapiens")
+    p.add_argument("--organism", default=None,
+                   help=f"required with --execution-mode real; synthetic default {DEFAULT_SYNTHETIC_ORGANISM!r}")
     p.add_argument("--time-unit", dest="time_unit", default="unknown",
                    choices=["minutes", "hours", "days", "unknown"])
     p.add_argument("--source-dataset", dest="source_dataset", default="SYNTHETIC")
@@ -381,7 +423,13 @@ if __name__ == "__main__":
                    help="required for --mode phospho_site")
     p.add_argument("--lfc-shrinkage", dest="lfc_shrinkage", default="unknown",
                    help="RNA only: none|apeglm|ashr|normal|unknown")
+    p.add_argument("--sample-enrichment", dest="sample_enrichment", default="unknown",
+                   choices=list(SAMPLE_ENRICHMENTS),
+                   help="ms/phospho_site only: enrichment of the MS acquisition (default unknown); "
+                        "real protein layers require 'none'")
     args = p.parse_args()
+    if args.execution_mode == "real" and not (args.organism or "").strip():
+        p.error("--organism is required with --execution-mode real (no default)")
     if args.mode == "rna" and args.idmap is None:
         p.error("--idmap is required for --mode rna")
     if args.mode == "phospho_site" and args.estimand is None:
@@ -390,11 +438,13 @@ if __name__ == "__main__":
         phospho_site_to_matrix(args.input, args.baseline, args.out_prefix, estimand=args.estimand,
                                organism=args.organism, time_unit=args.time_unit,
                                source_dataset=args.source_dataset,
-                               execution_mode=args.execution_mode)
+                               execution_mode=args.execution_mode,
+                               sample_enrichment=args.sample_enrichment)
     elif args.mode == "ms":
         ms_to_matrix(args.input, args.idmap, args.baseline, args.out_prefix, args.study_type,
                      organism=args.organism, time_unit=args.time_unit,
-                     source_dataset=args.source_dataset, execution_mode=args.execution_mode)
+                     source_dataset=args.source_dataset, execution_mode=args.execution_mode,
+                     sample_enrichment=args.sample_enrichment)
     else:
         rna_to_matrix(args.input, args.idmap, args.baseline, args.out_prefix,
                       organism=args.organism, time_unit=args.time_unit,

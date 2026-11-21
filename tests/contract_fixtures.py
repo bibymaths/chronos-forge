@@ -25,7 +25,7 @@ def _feature_md(layer_id: str, ids: list[str]) -> pd.DataFrame:
                      is_protein_group="true" if group else "false")
         elif layer_id == "phospho":
             acc, site = fid.split("_")
-            r.update(mapping_status="site_resolved", protein_accession=acc, residues=site[0],
+            r.update(mapping_status="site_assigned_unfiltered_localization", protein_accession=acc, residues=site[0],
                      positions=site[1:], multiplicity="1",
                      localization_class="not_reported_by_source", source_site_id=fid,
                      global_protein=acc, organism="Homo sapiens")
@@ -44,7 +44,8 @@ def good_layer(layer_id: str = "protein", **overrides) -> tuple[LayerMeta, pd.Da
         time_values=(0.0, 60.0), source_contrast_labels={"T0": None, "T60": "T60_vs_T0"},
         baseline_label="T0", statistical_method="synthetic-test", source_dataset="synthetic_fixture",
         execution_mode="synthetic",
-        provenance={"generator": "tests", "git_commit": "0" * 7, "inputs": {}},
+        provenance={"generator": "tests", "git_commit": "0" * 7, "inputs": {},
+                    **({"sample_enrichment": "none"} if layer_id in ("protein", "phospho") else {})},
         estimand="site_abundance_unadjusted" if layer_id == "phospho" else None,
         lfc_shrinkage="none" if layer_id == "rna" else None,
     )

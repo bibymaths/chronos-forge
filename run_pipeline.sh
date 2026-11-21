@@ -11,12 +11,20 @@
 #   --layer      MS quantification layer: protein (phospho is rejected, see below)
 #
 # Optional arguments:
-#   --organism   Species name (default: "Homo sapiens")
+#   --execution-mode {synthetic,real}
+#                Provenance mode recorded in layer sidecars (default: synthetic).
+#                Real runs must pass --execution-mode real together with
+#                --ms-time-unit, --organism and --ms-enrichment none.
+#   --organism   Species name. Required with --execution-mode real (no default);
+#                synthetic runs default to "Homo sapiens".
 #   --ms-time-unit {minutes,hours,days}
 #                Unit of the MS timepoint labels (e.g. T60). Required for Phase 4
 #                when --execution-mode real.
-#   --execution-mode {synthetic,real}
-#                Provenance mode recorded in layer sidecars (default: real)
+#   --ms-enrichment {none,phospho,unknown}
+#                Enrichment of the MS acquisition feeding the protein layer
+#                (default: unknown). Real runs require 'none': a protein roll-up of
+#                phospho-enriched samples is not global protein abundance, so the
+#                protein and phospho layers must come from separate acquisitions.
 #   --source-dataset NAME  Source dataset label recorded in sidecars (default: study id)
 #   --dry-run    Print commands that would be executed without running them
 #   --skip-phases PHASES  Comma-separated list of phases to skip, e.g. "1,3"
@@ -34,9 +42,9 @@
 #   results/studies/<study-id>/  assembled schema-2.0 study (Phase 5)
 #
 # Example:
-#   bash run_pipeline.sh --study-id PXD028735 --layer protein --ms-time-unit minutes
-#   bash run_pipeline.sh --study-id PXD028735 --layer protein --ms-time-unit hours --organism "Mus musculus"
-#   bash run_pipeline.sh --study-id PXD028735 --layer protein --execution-mode synthetic --dry-run
+#   bash run_pipeline.sh --study-id TEST001 --layer protein --dry-run
+#   bash run_pipeline.sh --study-id PXD028735 --layer protein --execution-mode real \
+#       --ms-time-unit minutes --organism "Homo sapiens" --ms-enrichment none
 #
 # Environment variables:
 #   PYTHON_BIN     Python executable to use (default: python3 from PATH)
@@ -53,11 +61,12 @@ LOG_DIR="${LOG_DIR:-${ROOT_DIR}/logs}"
 
 STUDY_ID=""
 LAYER_MS=""
-ORGANISM="Homo sapiens"
+ORGANISM=""
 DRY_RUN=0
 SKIP_PHASES=""
 MS_TIME_UNIT=""
-EXECUTION_MODE="real"
+MS_ENRICHMENT="unknown"
+EXECUTION_MODE="synthetic"
 SOURCE_DATASET=""
 
 # ── Argument parsing ─────────────────────────────────────────────────────────
@@ -75,12 +84,20 @@ Required arguments:
   --layer      MS quantification layer: protein (phospho is rejected, see below)
 
 Optional arguments:
-  --organism   Species name (default: "Homo sapiens")
+  --execution-mode {synthetic,real}
+               Provenance mode recorded in layer sidecars (default: synthetic).
+               Real runs must pass --execution-mode real together with
+               --ms-time-unit, --organism and --ms-enrichment none.
+  --organism   Species name. Required with --execution-mode real (no default);
+               synthetic runs default to "Homo sapiens".
   --ms-time-unit {minutes,hours,days}
                Unit of the MS timepoint labels (e.g. T60). Required for Phase 4
                when --execution-mode real.
-  --execution-mode {synthetic,real}
-               Provenance mode recorded in layer sidecars (default: real)
+  --ms-enrichment {none,phospho,unknown}
+               Enrichment of the MS acquisition feeding the protein layer
+               (default: unknown). Real runs require 'none': a protein roll-up of
+               phospho-enriched samples is not global protein abundance, so the
+               protein and phospho layers must come from separate acquisitions.
   --source-dataset NAME  Source dataset label recorded in sidecars (default: study id)
   --dry-run    Print commands that would be executed without running them
   --skip-phases PHASES  Comma-separated list of phases to skip, e.g. "1,3"
@@ -98,9 +115,9 @@ Output locations (under the repository root):
   results/studies/<study-id>/  assembled schema-2.0 study (Phase 5)
 
 Example:
-  bash run_pipeline.sh --study-id PXD028735 --layer protein --ms-time-unit minutes
-  bash run_pipeline.sh --study-id PXD028735 --layer protein --ms-time-unit hours --organism "Mus musculus"
-  bash run_pipeline.sh --study-id PXD028735 --layer protein --execution-mode synthetic --dry-run
+  bash run_pipeline.sh --study-id TEST001 --layer protein --dry-run
+  bash run_pipeline.sh --study-id PXD028735 --layer protein --execution-mode real \
+      --ms-time-unit minutes --organism "Homo sapiens" --ms-enrichment none
 
 Environment variables:
   PYTHON_BIN     Python executable to use (default: python3 from PATH)
@@ -124,6 +141,7 @@ while [[ $# -gt 0 ]]; do
         --layer)       require_option_value "$@"; LAYER_MS="$2";    shift 2 ;;
         --organism)    require_option_value "$@"; ORGANISM="$2";    shift 2 ;;
         --ms-time-unit)    require_option_value "$@"; MS_TIME_UNIT="$2";    shift 2 ;;
+        --ms-enrichment)   require_option_value "$@"; MS_ENRICHMENT="$2";   shift 2 ;;
         --execution-mode)  require_option_value "$@"; EXECUTION_MODE="$2";  shift 2 ;;
         --source-dataset)  require_option_value "$@"; SOURCE_DATASET="$2";  shift 2 ;;
         --dry-run)     DRY_RUN=1;                 shift   ;;
@@ -162,6 +180,10 @@ if [[ -n "${MS_TIME_UNIT}" ]]; then
         *) echo "ERROR: --ms-time-unit must be minutes, hours or days, got '${MS_TIME_UNIT}'." >&2; exit 1 ;;
     esac
 fi
+case "${MS_ENRICHMENT}" in
+    none|phospho|unknown) ;;
+    *) echo "ERROR: --ms-enrichment must be none, phospho or unknown, got '${MS_ENRICHMENT}'." >&2; exit 1 ;;
+esac
 SOURCE_DATASET="${SOURCE_DATASET:-${STUDY_ID}}"
 if [[ -z "${PYTHON_BIN}" ]]; then
     echo "ERROR: python3 is required but was not found in PATH." >&2; exit 1
@@ -172,9 +194,23 @@ _skip_phase() {
     [[ ",${SKIP_PHASES}," == *",${phase},"* ]]
 }
 
-if [[ "${EXECUTION_MODE}" == "real" && -z "${MS_TIME_UNIT}" ]] && ! _skip_phase 4; then
-    echo "ERROR: --ms-time-unit {minutes,hours,days} is required for Phase 4 when --execution-mode real." >&2
-    exit 1
+if [[ "${EXECUTION_MODE}" == "real" ]] && ! _skip_phase 4; then
+    if [[ -z "${MS_TIME_UNIT}" ]]; then
+        echo "ERROR: --ms-time-unit {minutes,hours,days} is required for Phase 4 when --execution-mode real." >&2
+        exit 1
+    fi
+    if [[ "${MS_ENRICHMENT}" != "none" ]]; then
+        echo "ERROR: --ms-enrichment none is required for Phase 4 when --execution-mode real (got '${MS_ENRICHMENT}'):" >&2
+        echo "       a protein roll-up of phospho-enriched (or unknown-enrichment) samples is not global protein abundance." >&2
+        exit 1
+    fi
+fi
+if [[ -z "${ORGANISM}" ]]; then
+    if [[ "${EXECUTION_MODE}" == "real" ]] && { ! _skip_phase 4 || ! _skip_phase 5; }; then
+        echo "ERROR: --organism is required when --execution-mode real (no default)." >&2
+        exit 1
+    fi
+    ORGANISM="Homo sapiens"  # synthetic default only
 fi
 
 # ── Logging setup ────────────────────────────────────────────────────────────
@@ -199,6 +235,7 @@ echo "study_id  : ${STUDY_ID}"
 echo "layer     : ${LAYER_MS}"
 echo "organism  : ${ORGANISM}"
 echo "mode      : ${EXECUTION_MODE}"
+echo "ms enrich : ${MS_ENRICHMENT}"
 echo "root      : ${ROOT_DIR}"
 [[ $DRY_RUN -eq 0 ]] && echo "log       : ${LOG_FILE}"
 echo ""
@@ -263,6 +300,7 @@ if ! _skip_phase 4; then
         --study_type protein \
         --organism "${ORGANISM}" \
         "${MS_TIME_ARGS[@]}" \
+        --sample-enrichment "${MS_ENRICHMENT}" \
         --source-dataset "${SOURCE_DATASET}" \
         --execution-mode "${EXECUTION_MODE}"
 
