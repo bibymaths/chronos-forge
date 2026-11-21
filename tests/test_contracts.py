@@ -4,6 +4,7 @@ import sys
 from pathlib import Path
 
 import numpy as np
+import pandas as pd
 import pytest
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -174,3 +175,44 @@ def test_require_valid_raises_with_problems():
         require_valid(["a", "b"], "ctx")
     assert ei.value.problems == ["a", "b"]
     assert str(ei.value) == "ctx: a; b"
+
+
+# ── final fix wave: A2 empty layers, A5 phospho key round-trip ───────
+
+
+def test_rejects_zero_features():
+    m, lfc, padj, fmd = _good()
+    assert _has(validate_layer(m, lfc.iloc[:0], padj.iloc[:0], fmd.iloc[:0]), "no features")
+
+
+def test_rejects_baseline_only_layer():
+    m, lfc, padj, fmd = _good(timepoints=("T0",), time_values=(0.0,),
+                              source_contrast_labels={"T0": None})
+    assert _has(validate_layer(m, lfc[["logFC_T0"]], padj[["padj_T0"]], fmd), "non-baseline timepoint")
+
+
+def _relabel(lfc, padj, fmd, ids):
+    for df in (lfc, padj, fmd):
+        df.index = pd.Index(ids, name="feature_id")
+
+
+def test_phospho_rejects_plain_accession_ids():
+    m, lfc, padj, fmd = _good("phospho")
+    _relabel(lfc, padj, fmd, ["P12345", "Q9UHD8"])
+    assert _has(validate_layer(m, lfc, padj, fmd), "not a canonical site key")
+
+
+def test_phospho_rejects_non_canonical_feature_id():
+    m, lfc, padj, fmd = _good("phospho")
+    _relabel(lfc, padj, fmd, ["P12345_S015", "Q9UHD8_T28"])  # zero-padded: not canonical
+    assert _has(validate_layer(m, lfc, padj, fmd), "not a canonical site key")
+
+
+@pytest.mark.parametrize("col,val", [
+    ("positions", "16"), ("residues", "T"), ("protein_accession", "Q99999"),
+    ("isoform", "2"), ("multiplicity", "2"),
+])
+def test_phospho_feature_md_must_match_parsed_key(col, val):
+    m, lfc, padj, fmd = _good("phospho")
+    fmd.loc["P12345_S15", col] = val
+    assert _has(validate_layer(m, lfc, padj, fmd), col)

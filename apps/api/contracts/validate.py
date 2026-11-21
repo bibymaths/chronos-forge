@@ -14,6 +14,7 @@ from .layers import (
     MAPPING_STATUS, MISSING_DATA_POLICY, PHOSPHO_ESTIMANDS, STUDY_SCHEMA_VERSION, TIME_UNITS,
     VALIDATION_STATES, ContractError, LayerMeta, StudyMeta,
 )
+from .phosphosite import SiteRejection, parse_site_key
 
 
 def require_valid(problems: list[str], context: str) -> None:
@@ -46,6 +47,8 @@ def validate_layer_meta(meta: LayerMeta) -> list[str]:
     tps = list(meta.timepoints)
     if not tps:
         p.append("timepoints must be non-empty")
+    elif len(tps) < 2:
+        p.append("layer has no non-baseline timepoint (baseline-only layers carry no measurement)")
     if len(set(tps)) != len(tps):
         p.append("timepoints must be unique")
     if len(meta.time_values) != len(tps):
@@ -114,11 +117,44 @@ def _check_numeric(df: pd.DataFrame, name: str, p: list[str]) -> bool:
     return ok
 
 
+_SITE_KEY_FIELDS = ("protein_accession", "isoform", "residues", "positions", "multiplicity")
+
+
+def _check_site_keys(feature_md: pd.DataFrame) -> list[str]:
+    """Phospho: every feature_id is a canonical site key and feature metadata matches it."""
+    bad_ids: list[str] = []
+    mismatch: dict[str, list[str]] = {}
+    has_fields = all(c in feature_md.columns for c in _SITE_KEY_FIELDS)
+    for fid, row in zip(feature_md.index, feature_md.to_dict("records")):
+        k = parse_site_key(str(fid))
+        if isinstance(k, SiteRejection) or k.feature_id != fid:
+            bad_ids.append(str(fid))
+            continue
+        if not has_fields:
+            continue
+        expect = {
+            "protein_accession": k.accession, "isoform": k.isoform or "",
+            "residues": ";".join(k.residues), "positions": ";".join(str(x) for x in k.positions),
+            "multiplicity": str(k.multiplicity),
+        }
+        for c, v in expect.items():
+            if row[c] != v:
+                mismatch.setdefault(c, []).append(str(fid))
+    p = []
+    if bad_ids:
+        p.append(f"phospho feature_id is not a canonical site key (parse_site_key round-trip): {bad_ids[:5]}")
+    for c, ids in mismatch.items():
+        p.append(f"phospho feature_metadata {c} does not match the parsed site key for {ids[:5]}")
+    return p
+
+
 def validate_layer(
     meta: LayerMeta, lfc: pd.DataFrame, padj: pd.DataFrame, feature_md: pd.DataFrame
 ) -> list[str]:
     p = validate_layer_meta(meta)
     tps = list(meta.timepoints)
+    if len(lfc) == 0:
+        p.append("layer has no features")
 
     if feature_md.index.name != "feature_id":
         p.append("feature_metadata index must be named 'feature_id'")
@@ -174,6 +210,8 @@ def validate_layer(
             bad = sorted(set(feature_md["mapping_status"]) - set(allowed))
             if bad:
                 p.append(f"mapping_status {bad} not allowed for {meta.layer_id}; allowed {allowed}")
+    if meta.layer_id == "phospho":
+        p.extend(_check_site_keys(feature_md))
     return p
 
 

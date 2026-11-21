@@ -19,8 +19,10 @@ import pandas as pd  # noqa: E402
 from apps.api.contracts.bundle import LayerBundle, sha256_file, write_bundle  # noqa: E402
 from apps.api.contracts.feature_md import protein_feature_md  # noqa: E402
 from apps.api.contracts.layers import FEATURE_MD_COLUMNS, new_layer_meta  # noqa: E402
-from apps.api.contracts.phosphosite import SiteRejection, parse_site_key  # noqa: E402
-from apps.api.contracts.timepoints import order_timepoints, parse_contrast_label, parse_time_value  # noqa: E402,F401
+from apps.api.contracts.phosphosite import SiteKey, SiteRejection, parse_site_key  # noqa: E402
+from apps.api.contracts.timepoints import (  # noqa: E402,F401
+    contrast_sides, order_timepoints, parse_time_value, split_condition,
+)
 from apps.api.contracts.validate import require_valid, validate_layer  # noqa: E402
 
 REQUIRED_MS_COLS  = {"ProteinName", "Label", "logFC", "adj.pvalue"}
@@ -75,12 +77,50 @@ def _git_commit() -> str:
         return "unknown"
 
 
+def check_contrasts(rows: pd.DataFrame, baseline: str) -> None:
+    """Reject rows whose contrast cannot be a <timepoint> vs <baseline> comparison.
+
+    ``rows`` has ``timepoint`` and ``source_label`` columns. Raises ValueError for a
+    measured contrast at the baseline timepoint, a label without a contrast separator
+    (its reference cannot be checked), a reference other than ``baseline``, or numerator
+    and denominator condition prefixes that differ.
+    """
+    at_base = rows["timepoint"].astype(str) == baseline
+    if at_base.any():
+        labels = list(dict.fromkeys(rows.loc[at_base, "source_label"].astype(str)))
+        raise ValueError(f"measured contrast at baseline timepoint {baseline!r}: source labels {labels}; "
+                         "the baseline column is a derived placeholder and cannot hold a measured contrast")
+    for lab in dict.fromkeys(rows["source_label"].astype(str)):
+        sides = contrast_sides(lab)
+        if sides is None:
+            raise ValueError(f"contrast label {lab!r} has no contrast separator (' vs ', '_vs_', '-'); "
+                             f"its reference cannot be checked against baseline {baseline!r}")
+        (num_cond, _), (den_cond, den_tp) = split_condition(sides[0]), split_condition(sides[1])
+        if den_tp != baseline:
+            raise ValueError(f"contrast reference {den_tp!r} in label {lab!r} does not match "
+                             f"baseline {baseline!r}")
+        if num_cond is not None and den_cond is not None and num_cond != den_cond:
+            raise ValueError(f"contrast compares different conditions in label {lab!r}: "
+                             f"{num_cond!r} vs {den_cond!r}")
+
+
+def dropped_timepoints(before: pd.Series, after: pd.Series) -> list[str]:
+    """Timepoints present in the input whose rows were all excluded/rejected (input order)."""
+    kept = set(after.astype(str))
+    return [t for t in dict.fromkeys(before.astype(str)) if t not in kept]
+
+
 def long_to_bundle(long: pd.DataFrame, feature_md: pd.DataFrame, *, layer_id: str,
                    baseline: str, default_unit: str, meta_kwargs: dict) -> LayerBundle:
     """Pivot long (feature_id, timepoint, logFC, padj, source_label) rows into a validated bundle.
 
     Never aggregates: a duplicate (feature_id, timepoint) is an error. NaN stays NaN.
+    An empty input, or any row at the baseline timepoint, is an error.
     """
+    if long.empty:
+        raise ValueError(f"{layer_id} layer: no rows survive exclusion/rejection; "
+                         "refusing to build an empty layer")
+    check_contrasts(long, baseline)
     dup = long.duplicated(["feature_id", "timepoint"], keep=False)
     if dup.any():
         ex = long.loc[dup, ["feature_id", "timepoint"]].drop_duplicates().head(5).values.tolist()
@@ -121,18 +161,18 @@ def ms_to_matrix(csv_path, idmap_path=None, baseline="T0", out_prefix=None, stud
     missing = REQUIRED_MS_COLS - set(df.columns)
     if missing:
         raise ValueError(f"Missing columns in MS CSV: {missing}")
+    df = df.copy()
+    df["timepoint"] = df["Label"].astype(str).apply(lambda x: parse_timepoint(x, baseline))
+    check_contrasts(df.assign(source_label=df["Label"].astype(str)), baseline)
+    all_tps = df["timepoint"]
     excluded = 0
     if "issue" in df.columns:
         keep = df["issue"].isna() | (df["issue"] == "")
         excluded = int((~keep).sum())
         df = df[keep]  # drop failed models
-    df = df.copy()
-    df["timepoint"] = df["Label"].apply(lambda x: parse_timepoint(x, baseline))
-    for lab in dict.fromkeys(df["Label"].astype(str)):
-        _, den = parse_contrast_label(lab)
-        if den is not None and den != baseline:
-            raise ValueError(f"contrast reference {den!r} in Label {lab!r} does not match "
-                             f"baseline {baseline!r}")
+    if df.empty:
+        raise ValueError(f"no rows survive for the protein layer: all {excluded} rows have a "
+                         "model issue; refusing to build an empty layer")
     long = pd.DataFrame({
         "feature_id": df["ProteinName"].astype(str),
         "timepoint": df["timepoint"],
@@ -150,7 +190,8 @@ def ms_to_matrix(csv_path, idmap_path=None, baseline="T0", out_prefix=None, stud
             source_dataset=source_dataset, execution_mode=execution_mode,
             provenance={"generator": "etl/clean_to_timeseries.py", "git_commit": _git_commit(),
                         "inputs": {base: sha256_file(Path(csv_path))},
-                        "excluded_model_issues": excluded}))
+                        "excluded_model_issues": excluded,
+                        "dropped_timepoints": dropped_timepoints(all_tps, df["timepoint"])}))
     if out_prefix is not None:
         write_bundle(bundle, Path(out_prefix))
     return bundle
@@ -170,10 +211,6 @@ def rna_to_matrix(contrast_dir, idmap_path, baseline, out_prefix=None, *,
         if missing:
             raise ValueError(f"Missing columns in {f}: {missing}")
         label = f.name[: -len(".deseq2.results.tsv")]
-        _, den = parse_contrast_label(label)
-        if den is not None and den != baseline:
-            raise ValueError(f"contrast reference {den!r} in {f.name!r} does not match "
-                             f"baseline {baseline!r}")
         inputs[f.name] = sha256_file(f)
         genes = tmp["gene_id"].astype(str)
         for g in genes:
@@ -239,34 +276,44 @@ def phospho_site_to_matrix(csv_path, baseline="T0", out_prefix=None, *, estimand
         if need:
             raise ValueError(f"estimand 'protein_adjusted' requires columns {sorted(need)} "
                              "from ADJUSTED.Model output")
+    df = df.copy().reset_index(drop=True)
+    df["timepoint"] = df["Label"].astype(str).apply(lambda x: parse_timepoint(x, baseline))
+    check_contrasts(df.assign(source_label=df["Label"].astype(str)), baseline)
+    all_tps = df["timepoint"]
     excluded = 0
     if "issue" in df.columns:
         keep = df["issue"].isna() | (df["issue"] == "")
         excluded = int((~keep).sum())
-        df = df[keep]
-    df = df.copy().reset_index(drop=True)
-    df["timepoint"] = df["Label"].apply(lambda x: parse_timepoint(x, baseline))
-    for lab in dict.fromkeys(df["Label"].astype(str)):
-        _, den = parse_contrast_label(lab)
-        if den is not None and den != baseline:
-            raise ValueError(f"contrast reference {den!r} in Label {lab!r} does not match "
-                             f"baseline {baseline!r}")
+        df = df[keep].reset_index(drop=True)
 
     def _is_adjusted(v) -> bool:
         return (isinstance(v, (bool, np.bool_)) and bool(v)) or (isinstance(v, str) and v.strip().lower() == "true")
 
-    rejections: dict[str, str] = {}
-    keys, keep_rows = {}, []
+    rejected: dict[int, str] = {}  # input row -> reason (one rejected-file row per input row)
+    keys: dict[int, SiteKey] = {}
     for i, src in enumerate(df["Protein"].astype(str)):
         r = parse_site_key(src)
         if isinstance(r, SiteRejection):
-            rejections.setdefault(src, r.reason)
-            continue
-        if estimand == "protein_adjusted" and not _is_adjusted(df.at[i, "Adjusted"]):
-            rejections.setdefault(src, "not protein-adjusted")
-            continue
-        keys[i] = r
-        keep_rows.append(i)
+            rejected[i] = r.reason
+        elif estimand == "protein_adjusted" and not _is_adjusted(df.at[i, "Adjusted"]):
+            rejected[i] = "not protein-adjusted"
+        else:
+            keys[i] = r
+    sources: dict[str, set[str]] = {}
+    for k in keys.values():
+        sources.setdefault(k.feature_id, set()).add(k.source_site_id)
+    for i in [i for i, k in keys.items() if len(sources[k.feature_id]) > 1]:
+        rejected[i] = "multiple source ids for canonical key"  # never merged
+        del keys[i]
+    rej = pd.DataFrame({"source_site_id": [df.at[i, "Protein"] for i in sorted(rejected)],
+                        "Label": [df.at[i, "Label"] for i in sorted(rejected)],
+                        "reason": [rejected[i] for i in sorted(rejected)]},
+                       columns=["source_site_id", "Label", "reason"])
+    keep_rows = sorted(keys)
+    if not keep_rows:
+        raise ValueError(f"no rows survive for the phospho layer: {len(rejected)} rejected "
+                         f"({sorted(set(rejected.values()))}), {excluded} excluded (model issues); "
+                         "refusing to build an empty layer")
     df = df.loc[keep_rows].reset_index(drop=True)
     sk = [keys[i] for i in keep_rows]
     base = Path(csv_path).name
@@ -280,7 +327,6 @@ def phospho_site_to_matrix(csv_path, baseline="T0", out_prefix=None, *, estimand
     first: dict[str, int] = {}
     for n, k in enumerate(sk):
         first.setdefault(k.feature_id, n)
-    ids = list(first)
     gp = (df["GlobalProtein"].fillna("").astype(str).tolist()
           if "GlobalProtein" in df.columns else [""] * len(df))
     rows = []
@@ -298,8 +344,6 @@ def phospho_site_to_matrix(csv_path, baseline="T0", out_prefix=None, *, estimand
     md = pd.DataFrame(rows, columns=list(FEATURE_MD_COLUMNS["phospho"]))
     md = md.set_index("feature_id")
     md.index = md.index.astype(str)
-    if md.empty:
-        md = md.reindex(ids)
     bundle = long_to_bundle(
         long, md, layer_id="phospho", baseline=baseline, default_unit=time_unit,
         meta_kwargs=dict(
@@ -309,11 +353,11 @@ def phospho_site_to_matrix(csv_path, baseline="T0", out_prefix=None, *, estimand
             provenance={"generator": "etl/clean_to_timeseries.py", "git_commit": _git_commit(),
                         "inputs": {base: sha256_file(Path(csv_path))},
                         "excluded_model_issues": excluded,
-                        "rejected_features": len(rejections)}))
+                        "rejected_rows": len(rej),
+                        "rejected_features": int(rej["source_site_id"].nunique()),
+                        "dropped_timepoints": dropped_timepoints(all_tps, df["timepoint"])}))
     if out_prefix is not None:
         write_bundle(bundle, Path(out_prefix))
-        rej = pd.DataFrame({"source_site_id": list(rejections), "reason": list(rejections.values())},
-                           columns=["source_site_id", "reason"])
         rej.to_csv(f"{out_prefix}_rejected_features.tsv", sep="\t", index=False)
     return bundle
 

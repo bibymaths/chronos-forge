@@ -29,17 +29,25 @@ if (!(length(args) %in% c(5L, 8L))) {
        "(expected 5 or 8 arguments, got ", length(args), ")")
 }
 
-if (!requireNamespace("MSstatsPTM", quietly = TRUE)) {
-  stop("MSstatsPTM is not installed; the site-level route requires the ",
-       "bioconductor-msstatsptm container (2.12.0) or an equivalent install")
-}
-
 evidence_path   <- args[1]
 annot_path      <- args[2]
 fasta_path      <- args[3]
 contrasts_path  <- args[4]
 outdir          <- args[5]
 has_global      <- length(args) == 8L
+
+script_dir <- local({
+  f <- sub("^--file=", "", grep("^--file=", commandArgs(trailingOnly = FALSE), value = TRUE))
+  if (length(f) == 1L) dirname(normalizePath(f)) else "."
+})
+source(file.path(script_dir, "check_contrasts.R"))
+# Validate contrasts before loading MSstatsPTM or the data (fail fast).
+contrasts_df <- read_checked_contrasts(contrasts_path)
+
+if (!requireNamespace("MSstatsPTM", quietly = TRUE)) {
+  stop("MSstatsPTM is not installed; the site-level route requires the ",
+       "bioconductor-msstatsptm container (2.12.0) or an equivalent install")
+}
 
 # Conservative minimal check only: the manual does not document the exact
 # label-free annotation column subset, so passing this check does not prove
@@ -76,12 +84,6 @@ if (has_global) {
   pg_prot       <- read.delim(args[7])
   annot_prot    <- read.csv(args[8])
   check_annotation(annot_prot, "Global-profiling")
-}
-
-contrasts_df <- read.csv(contrasts_path)
-need_contrast <- setdiff(c("Name", "Numerator", "Denominator"), colnames(contrasts_df))
-if (length(need_contrast) > 0) {
-  stop("contrasts file is missing column(s): ", paste(need_contrast, collapse = ", "))
 }
 
 fmt <- MSstatsPTM::MaxQtoMSstatsPTMFormat(

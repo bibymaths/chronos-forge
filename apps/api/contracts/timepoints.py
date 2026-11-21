@@ -42,8 +42,39 @@ def order_timepoints(
             f"bare labels={'yes' if has_bare else 'no'}, default_unit={default_unit!r}"
         )
     unit = next(iter(explicit)) if explicit else default_unit
+    by_value: dict[float, list[str]] = {}
+    try:
+        by_value[_parse(baseline)[0]] = [baseline]
+    except ValueError:
+        pass  # an unparseable baseline label carries no physical time to compare
+    for t in others:
+        by_value.setdefault(parsed[t][0], []).append(t)
+    dups = [labels for labels in by_value.values() if len(labels) > 1]
+    if dups:
+        raise ValueError(
+            f"duplicate physical time: distinct timepoint labels denote the same time "
+            f"(unit {unit!r}): {dups}"
+        )
     ordered = sorted(others, key=lambda t: (parsed[t][0], t))
     return [baseline, *ordered], [0.0, *[parsed[t][0] for t in ordered]], unit
+
+
+CONTRAST_SEPARATORS = (" vs ", "_vs_", "-")
+
+
+def contrast_sides(label: str) -> tuple[str, str] | None:
+    """Split a contrast label at the first known separator into (numerator, denominator)."""
+    for sep in CONTRAST_SEPARATORS:
+        if sep in label:
+            num, _, den = label.partition(sep)
+            return num.strip(), den.strip()
+    return None
+
+
+def split_condition(side: str) -> tuple[str | None, str]:
+    """'TNF_T60' -> ('TNF', 'T60'); 'T60' -> (None, 'T60'). The time token is the last '_' token."""
+    prefix, _, tp = side.rpartition("_")
+    return (prefix or None), tp
 
 
 def parse_contrast_label(label: str) -> tuple[str, str | None]:
@@ -52,8 +83,7 @@ def parse_contrast_label(label: str) -> tuple[str, str | None]:
     Uses the same separators and last-underscore-token rule as the legacy parse_timepoint.
     The denominator is None when no separator is present.
     """
-    for sep in [" vs ", "_vs_", "-"]:
-        if sep in label:
-            num, _, den = label.partition(sep)
-            return num.strip().split("_")[-1], den.strip().split("_")[-1]
-    return label.strip(), None
+    sides = contrast_sides(label)
+    if sides is None:
+        return label.strip(), None
+    return split_condition(sides[0])[1], split_condition(sides[1])[1]

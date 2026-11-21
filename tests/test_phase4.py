@@ -354,3 +354,65 @@ def test_order_timepoints_bare_with_explicit_unit():
         order_timepoints(["T0", "T60", "T6h"], "T0", "unknown")
     assert order_timepoints(["T0", "T60", "T6h"], "T0", "hours") == (
         ["T0", "T6h", "T60"], [0.0, 6.0, 60.0], "hours")
+
+
+# ── final fix wave: A1/A2/A6 data-integrity ──────────────────────────
+
+
+def test_ms_measured_contrast_at_baseline_rejected(tmp_path):
+    p = _write_ms(tmp_path, [_row("P1", "TNF_T60 vs TNF_T0"), _row("P1", "TNF_T0 vs CTRL_T0")])
+    with pytest.raises(ValueError, match="measured contrast at baseline timepoint") as ei:
+        ms_to_matrix(str(p))
+    assert "TNF_T0 vs CTRL_T0" in str(ei.value)
+
+
+def test_rna_measured_contrast_at_baseline_rejected(tmp_path):
+    rows = {"gene_id": ["ENSG00000100906"], "log2FoldChange": [1.0], "padj": [0.01]}
+    _write_deseq(tmp_path, rows)
+    d = _write_deseq(tmp_path, rows, name="TNF_T0_vs_T0.deseq2.results.tsv")
+    with pytest.raises(ValueError, match="measured contrast at baseline timepoint") as ei:
+        _rna(d)
+    assert "TNF_T0_vs_T0" in str(ei.value)
+
+
+def test_ms_all_rows_excluded_raises(tmp_path):
+    p = _write_ms(tmp_path, [_row("P1", "T60_vs_T0", issue="oneConditionMissing")])
+    with pytest.raises(ValueError, match="no rows"):
+        ms_to_matrix(str(p))
+
+
+def test_ms_dropped_timepoints_recorded(tmp_path):
+    p = _write_ms(tmp_path, [_row("P1", "T60_vs_T0"),
+                             _row("P1", "T120_vs_T0", issue="oneConditionMissing")])
+    b = ms_to_matrix(str(p))
+    assert list(b.lfc.columns) == ["logFC_T0", "logFC_T60"]
+    assert b.meta.provenance["dropped_timepoints"] == ["T120"]
+
+
+def test_ms_no_dropped_timepoints_recorded_empty(ms_csv):
+    assert ms_to_matrix(str(ms_csv)).meta.provenance["dropped_timepoints"] == []
+
+
+def test_ms_contrast_different_conditions_rejected(tmp_path):
+    p = _write_ms(tmp_path, [_row("P1", "TNF_T60 vs CTRL_T0")])
+    with pytest.raises(ValueError, match="contrast compares different conditions"):
+        ms_to_matrix(str(p))
+
+
+@pytest.mark.parametrize("label", ["TNF_T60 vs T0", "T60_vs_TNF_T0", "IL1_b_T60 vs IL1_b_T0"])
+def test_ms_contrast_prefix_ok_when_not_both_or_equal(tmp_path, label):
+    p = _write_ms(tmp_path, [_row("P1", label)])
+    assert "logFC_T60" in ms_to_matrix(str(p)).lfc.columns
+
+
+def test_ms_label_without_separator_rejected(tmp_path):
+    p = _write_ms(tmp_path, [_row("P1", "T60")])
+    with pytest.raises(ValueError, match="no contrast separator"):
+        ms_to_matrix(str(p))
+
+
+@pytest.mark.parametrize("a,b", [("T60", "T60m"), ("T1", "T1.0")])
+def test_duplicate_physical_time_rejected(tmp_path, a, b):
+    p = _write_ms(tmp_path, [_row("P1", f"{a}_vs_T0"), _row("P2", f"{b}_vs_T0")])
+    with pytest.raises(ValueError, match="duplicate physical time"):
+        ms_to_matrix(str(p), time_unit="minutes")
