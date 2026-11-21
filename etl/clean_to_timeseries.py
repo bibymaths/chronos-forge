@@ -23,14 +23,30 @@ from apps.api.contracts.validate import require_valid, validate_layer  # noqa: E
 REQUIRED_MS_COLS  = {"ProteinName", "Label", "logFC", "adj.pvalue"}
 REQUIRED_RNA_COLS = {"gene_id", "log2FoldChange", "padj"}
 
-def load_idmap(path):
-    df = pd.read_csv(path, sep="\t")
+def load_crosswalk(path) -> pd.DataFrame:
+    """Ensembl gene -> UniProt/symbol crosswalk, used as metadata only (never as primary id)."""
+    df = pd.read_csv(path, sep="\t", dtype=str, keep_default_na=False)
     required = {"ensembl_gene_id", "uniprot_id", "gene_symbol"}
     missing = required - set(df.columns)
     if missing:
         raise ValueError(f"Missing columns in idmap: {missing}")
-    return df.set_index("ensembl_gene_id")["uniprot_id"].to_dict(), \
-           df.set_index("ensembl_gene_id")["gene_symbol"].to_dict()
+    genes_per_uniprot = df[df["uniprot_id"] != ""].groupby("uniprot_id")["ensembl_gene_id"].nunique()
+    shared = set(genes_per_uniprot[genes_per_uniprot > 1].index)
+    rows = {}
+    for gene, g in df.groupby("ensembl_gene_id", sort=False):
+        unis = sorted({u for u in g["uniprot_id"] if u})
+        syms = list(dict.fromkeys(x for x in g["gene_symbol"] if x))
+        rows[gene] = {
+            "gene_symbol": ";".join(syms),
+            "uniprot_crosswalk": ";".join(unis),
+            "crosswalk_status": "unique" if len(unis) <= 1 else "multiple",
+            "shared_uniprot": "true" if any(u in shared for u in unis) else "false",
+        }
+    out = pd.DataFrame.from_dict(rows, orient="index",
+                                 columns=["gene_symbol", "uniprot_crosswalk",
+                                          "crosswalk_status", "shared_uniprot"])
+    out.index.name = "ensembl_gene_id"
+    return out
 
 def parse_timepoint(label, baseline="T0"):
     # "TNF_T60 vs TNF_T0" → "T60"
@@ -139,48 +155,64 @@ def ms_to_matrix(csv_path, idmap_path=None, baseline="T0", out_prefix=None, stud
         write_bundle(bundle, Path(out_prefix))
     return bundle
 
-def rna_to_matrix(contrast_dir, idmap_path, baseline, out_prefix):
-    import glob
-    ens2uni, ens2sym = load_idmap(idmap_path)
-    frames_lfc, frames_paj = [], []
-    tsv_files = sorted(glob.glob(f"{contrast_dir}/*.deseq2.results.tsv"))
+def rna_to_matrix(contrast_dir, idmap_path, baseline, out_prefix=None, *,
+                  organism="Homo sapiens", time_unit="unknown", source_dataset="SYNTHETIC",
+                  execution_mode="synthetic", lfc_shrinkage="unknown") -> LayerBundle:
+    """DESeq2 contrast results -> RNA layer bundle. Ensembl gene IDs stay the primary feature_id."""
+    tsv_files = sorted(Path(contrast_dir).glob("*.deseq2.results.tsv"))
     if not tsv_files:
         raise ValueError(f"No *.deseq2.results.tsv files found in {contrast_dir}")
+    xw = load_crosswalk(idmap_path)
+    frames, inputs, first_file = [], {}, {}
     for f in tsv_files:
-        tmp = pd.read_csv(f, sep="\t")
+        tmp = pd.read_csv(f, sep="\t")  # default NA parsing: padj "NA" stays NaN
         missing = REQUIRED_RNA_COLS - set(tmp.columns)
         if missing:
             raise ValueError(f"Missing columns in {f}: {missing}")
-        tp = parse_timepoint(Path(f).name.replace(".deseq2.results.tsv", ""),
-                             baseline)
-        tmp["timepoint"] = tp
-        tmp["uniprot_id"] = tmp["gene_id"].map(ens2uni)
-        tmp["gene_symbol"] = tmp["gene_id"].map(ens2sym)
-        tmp["feature_id"] = tmp["uniprot_id"].fillna(tmp["gene_id"])
-        frames_lfc.append(tmp[["feature_id","timepoint","log2FoldChange"]])
-        frames_paj.append(tmp[["feature_id","timepoint","padj"]])
-    df_lfc = pd.concat(frames_lfc)
-    df_paj = pd.concat(frames_paj)
-    # Add T0 baseline rows
-    t0_lfc = df_lfc[["feature_id"]].drop_duplicates().copy()
-    t0_lfc["timepoint"] = baseline
-    t0_lfc["log2FoldChange"] = 0.0
-    df_lfc = pd.concat([df_lfc, t0_lfc], ignore_index=True)
-
-    t0_paj = df_paj[["feature_id"]].drop_duplicates().copy()
-    t0_paj["timepoint"] = baseline
-    t0_paj["padj"] = 1.0
-    df_paj = pd.concat([df_paj, t0_paj], ignore_index=True)
-
-    lfc = df_lfc.pivot_table(index="feature_id", columns="timepoint",
-                              values="log2FoldChange", aggfunc="mean")
-    paj = df_paj.pivot_table(index="feature_id", columns="timepoint",
-                              values="padj", aggfunc="mean")
-    lfc.columns = [f"logFC_{c}" for c in lfc.columns]
-    paj.columns = [f"padj_{c}"  for c in paj.columns]
-    lfc.to_csv(f"{out_prefix}_logFC_matrix.csv")
-    paj.to_csv(f"{out_prefix}_padj_matrix.csv")
-    return lfc, paj
+        label = f.name[: -len(".deseq2.results.tsv")]
+        _, den = parse_contrast_label(label)
+        if den is not None and den != baseline:
+            raise ValueError(f"contrast reference {den!r} in {f.name!r} does not match "
+                             f"baseline {baseline!r}")
+        inputs[f.name] = sha256_file(f)
+        genes = tmp["gene_id"].astype(str)
+        for g in genes:
+            first_file.setdefault(g, f.name)
+        frames.append(pd.DataFrame({
+            "feature_id": genes,
+            "timepoint": parse_timepoint(label, baseline),
+            "logFC": tmp["log2FoldChange"].astype(float),
+            "padj": tmp["padj"].astype(float),
+            "source_label": label,
+        }))
+    long = pd.concat(frames, ignore_index=True)
+    ids = list(dict.fromkeys(long["feature_id"]))
+    x = xw.reindex(ids)
+    known = x["crosswalk_status"].notna()
+    md = pd.DataFrame({
+        "source_id": ids,
+        "id_namespace": "ensembl_gene",
+        "mapping_status": "primary_id",
+        "provenance": [f"deseq2:{first_file[i]}" for i in ids],
+        "ensembl_gene_id": ids,
+        "gene_symbol": x["gene_symbol"].where(known, "").fillna("").tolist(),
+        "uniprot_crosswalk": x["uniprot_crosswalk"].where(known, "").fillna("").tolist(),
+        "crosswalk_status": x["crosswalk_status"].where(known, "none").tolist(),
+        "shared_uniprot": x["shared_uniprot"].where(known, "false").tolist(),
+    }, index=pd.Index(ids, name="feature_id"))
+    md = md[list(FEATURE_MD_COLUMNS["rna"][1:])]
+    inputs["crosswalk:" + Path(idmap_path).name] = sha256_file(Path(idmap_path))
+    bundle = long_to_bundle(
+        long, md, layer_id="rna", baseline=baseline, default_unit=time_unit,
+        meta_kwargs=dict(
+            organism=organism, statistical_method="DESeq2 (nf-core/differentialabundance)",
+            source_dataset=source_dataset, execution_mode=execution_mode,
+            lfc_shrinkage=lfc_shrinkage,
+            provenance={"generator": "etl/clean_to_timeseries.py", "git_commit": _git_commit(),
+                        "inputs": inputs}))
+    if out_prefix is not None:
+        write_bundle(bundle, Path(out_prefix))
+    return bundle
 
 if __name__ == "__main__":
     p = argparse.ArgumentParser()
@@ -201,7 +233,7 @@ if __name__ == "__main__":
     p.add_argument("--estimand", choices=["unadjusted", "protein_adjusted"], default=None,
                    help="reserved for the phospho-site route (not used by --mode ms/rna)")
     p.add_argument("--lfc-shrinkage", dest="lfc_shrinkage", default="unknown",
-                   help="reserved for the RNA bundle route")
+                   help="RNA only: none|apeglm|ashr|normal|unknown")
     args = p.parse_args()
     if args.mode == "rna" and args.idmap is None:
         p.error("--idmap is required for --mode rna")
@@ -210,5 +242,8 @@ if __name__ == "__main__":
                      organism=args.organism, time_unit=args.time_unit,
                      source_dataset=args.source_dataset, execution_mode=args.execution_mode)
     else:
-        rna_to_matrix(args.input, args.idmap, args.baseline, args.out_prefix)
+        rna_to_matrix(args.input, args.idmap, args.baseline, args.out_prefix,
+                      organism=args.organism, time_unit=args.time_unit,
+                      source_dataset=args.source_dataset, execution_mode=args.execution_mode,
+                      lfc_shrinkage=args.lfc_shrinkage)
     print(f"Done. Written: {args.out_prefix}_logFC_matrix.csv")

@@ -136,8 +136,8 @@ def test_combined_ms_rna_study(tmp_path):
     assert set(combined_lfc.index) == {
         "ms:TEST_PROTEIN_1",
         "ms:TEST_PROTEIN_2",
-        "rna:P25963",
-        "rna:O00221",
+        "rna:ENSG00000100906",
+        "rna:ENSG00000109320",
         "rna:ENSG_TEST_UNMAPPED",
     }
 
@@ -146,11 +146,11 @@ def test_combined_ms_rna_study(tmp_path):
     ] == pytest.approx(1.0)
 
     assert combined_lfc.loc[
-        "rna:P25963", "rna:logFC_T6h"
+        "rna:ENSG00000100906", "rna:logFC_T6h"
     ] == pytest.approx(1.25)
 
     assert combined_padj.loc[
-        "rna:O00221", "rna:padj_T6h"
+        "rna:ENSG00000109320", "rna:padj_T6h"
     ] == pytest.approx(0.20)
 
     # Missing cross-layer measurements must stay missing.
@@ -158,7 +158,7 @@ def test_combined_ms_rna_study(tmp_path):
         "ms:TEST_PROTEIN_1", "rna:logFC_T6h"
     ])
     assert pd.isna(combined_lfc.loc[
-        "rna:P25963", "ms:logFC_T60"
+        "rna:ENSG00000100906", "ms:logFC_T60"
     ])
 
     # Ensure the per-layer matrices survived ingestion unchanged.

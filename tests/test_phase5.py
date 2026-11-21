@@ -62,7 +62,7 @@ def ms_matrices_dir(tmp_path):
 def rna_matrices_dir(tmp_path):
     """Generate synthetic RNA matrices via Phase 4 ETL and return their directory."""
     idmap = pd.read_csv(IDMAP_PATH, sep="\t")
-    gene_ids = idmap["ensembl_gene_id"].tolist()
+    gene_ids = list(dict.fromkeys(idmap["ensembl_gene_id"]))
     extra = [f"ENSG_UNKNOWN_{i:04d}" for i in range(20)]
     all_genes = gene_ids + extra
 

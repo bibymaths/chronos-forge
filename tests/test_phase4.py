@@ -46,7 +46,7 @@ def ms_csv(tmp_path):
 def rna_contrast_dir(tmp_path):
     """Create a synthetic DESeq2 results directory with one contrast file."""
     idmap = pd.read_csv(IDMAP_PATH, sep="\t")
-    gene_ids = idmap["ensembl_gene_id"].tolist()
+    gene_ids = list(dict.fromkeys(idmap["ensembl_gene_id"]))
     # Add some unmapped genes too
     extra = [f"ENSG_UNKNOWN_{i:04d}" for i in range(20)]
     all_genes = gene_ids + extra
@@ -83,13 +83,13 @@ def ms_matrices(ms_csv, tmp_path):
 def rna_matrices(rna_contrast_dir, tmp_path):
     """Run rna_to_matrix and return (lfc, paj) DataFrames."""
     prefix = str(tmp_path / "rna_out")
-    lfc, paj = rna_to_matrix(
+    b = rna_to_matrix(
         contrast_dir=str(rna_contrast_dir),
         idmap_path=str(IDMAP_PATH),
         baseline="T0",
         out_prefix=prefix,
     )
-    return lfc, paj
+    return b.lfc, b.padj
 
 
 # ── tests ────────────────────────────────────────────────────────────
@@ -136,16 +136,79 @@ def test_no_duplicate_feature_ids(ms_matrices, rna_matrices):
         assert paj.index.is_unique, f"{label}: padj matrix has duplicate feature_ids"
 
 
-def test_idmap_applied_rna(rna_matrices):
-    """At least 50% of RNA feature_ids should be UniProt format (e.g. P25963)."""
+def _write_deseq(tmp_path, rows, name="T6h_vs_T0.deseq2.results.tsv"):
+    d = tmp_path / "deseq_case"
+    d.mkdir(exist_ok=True)
+    pd.DataFrame(rows).to_csv(d / name, sep="\t", index=False)
+    return d
+
+
+def _rna(d, **kw):
+    return rna_to_matrix(str(d), str(IDMAP_PATH), "T0", None, **kw)
+
+
+def test_rna_feature_ids_are_source_ensembl(rna_contrast_dir, rna_matrices):
     lfc, _ = rna_matrices
-    uniprot_re = re.compile(r"^[A-Z][A-Z0-9]{5}$")
-    ids = lfc.index.tolist()
-    n_uniprot = sum(1 for fid in ids if uniprot_re.match(str(fid)))
-    ratio = n_uniprot / len(ids)
-    assert ratio >= 0.50, (
-        f"Only {ratio:.1%} of RNA feature_ids are UniProt format; expected ≥50%"
-    )
+    src = pd.read_csv(rna_contrast_dir / "T6h_vs_T0.deseq2.results.tsv", sep="\t")
+    assert set(lfc.index) == set(src["gene_id"])
+
+
+def test_rna_crosswalk_in_metadata(rna_contrast_dir):
+    b = _rna(rna_contrast_dir)
+    fmd = b.feature_md
+    assert fmd.loc["ENSG00000100906", "uniprot_crosswalk"] == "P25963"
+    assert fmd.loc["ENSG00000100906", "gene_symbol"] == "NFKBIA"
+    assert fmd.loc["ENSG00000100906", "mapping_status"] == "primary_id"
+    assert fmd.loc["ENSG00000100906", "id_namespace"] == "ensembl_gene"
+    assert b.meta.statistical_method == "DESeq2 (nf-core/differentialabundance)"
+    assert b.meta.lfc_shrinkage == "unknown"
+
+
+def test_shared_uniprot_flagged_not_collapsed(tmp_path):
+    d = _write_deseq(tmp_path, {
+        "gene_id": ["ENSG00000077150", "ENSG00000162924"],
+        "log2FoldChange": [1.5, -2.5], "padj": [0.01, 0.02]})
+    b = _rna(d)
+    assert list(b.lfc.index) == ["ENSG00000077150", "ENSG00000162924"]
+    assert b.lfc.loc["ENSG00000077150", "logFC_T6h"] == 1.5
+    assert b.lfc.loc["ENSG00000162924", "logFC_T6h"] == -2.5
+    assert (b.feature_md["shared_uniprot"] == "true").all()
+    assert (b.feature_md["uniprot_crosswalk"] == "Q04864").all()
+
+
+def test_rna_nan_padj_preserved(tmp_path):
+    d = _write_deseq(tmp_path, {
+        "gene_id": ["ENSG00000100906", "ENSG00000109320"],
+        "log2FoldChange": [1.0, 2.0], "padj": ["NA", 0.1]})
+    b = _rna(d)
+    assert np.isnan(b.padj.loc["ENSG00000100906", "padj_T6h"])
+    assert b.padj.loc["ENSG00000109320", "padj_T6h"] == 0.1
+
+
+def test_rna_duplicate_gene_rejected(tmp_path):
+    d = _write_deseq(tmp_path, {
+        "gene_id": ["ENSG00000100906", "ENSG00000100906"],
+        "log2FoldChange": [1.0, 2.0], "padj": [0.01, 0.02]})
+    with pytest.raises(ValueError, match="Duplicate"):
+        _rna(d)
+
+
+def test_unmapped_gene_status_none(tmp_path):
+    d = _write_deseq(tmp_path, {
+        "gene_id": ["ENSG_TEST_UNMAPPED"], "log2FoldChange": [0.5], "padj": [0.05]})
+    b = _rna(d)
+    row = b.feature_md.loc["ENSG_TEST_UNMAPPED"]
+    assert row["crosswalk_status"] == "none"
+    assert row["uniprot_crosswalk"] == "" and row["gene_symbol"] == ""
+    assert row["shared_uniprot"] == "false"
+
+
+def test_rna_contrast_reference_mismatch_rejected(tmp_path):
+    d = _write_deseq(tmp_path, {
+        "gene_id": ["ENSG00000100906"], "log2FoldChange": [1.0], "padj": [0.01]},
+        name="T6h_vs_T1.deseq2.results.tsv")
+    with pytest.raises(ValueError, match="contrast reference"):
+        _rna(d)
 
 
 def test_ms_bad_csv_raises(tmp_path):
