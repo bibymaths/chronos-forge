@@ -330,8 +330,11 @@ Each stage maps to a script or process in ChronosForge:
 
 1. **Run Phase 1–6 on PXD019127** (PhosR benchmark — smallest, best-documented):
    ```bash
-   bash run_pipeline.sh PXD019127 ptm "Homo sapiens"
+   bash run_pipeline.sh --study-id PXD019127 --layer protein --ms-time-unit minutes --organism "Homo sapiens"
    ```
+   (`--layer phospho` is blocked and exits 2 until a validated site-level
+   statistical route exists; the MSstatsPTM route is an unvalidated scaffold.
+   Choose `--ms-time-unit` from the study design.)
    Fix every bug before touching curation. Common failures:
    - MaxQuant `mqpar.xml` path injection via `xml.etree` fails → use Copilot prompt below
    - nf-core/rnaseq genome index times out → add `--save_reference true` from the start

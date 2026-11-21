@@ -177,7 +177,7 @@ export LOG_DIR=${HPC_STORAGE}/logs
 | Command | Description |
 |---------|-------------|
 | `bash run_pipeline.sh --help` | Show full usage |
-| `bash run_pipeline.sh --study-id PXD028735 --layer protein` | Run all 5 phases |
+| `bash run_pipeline.sh --study-id PXD028735 --layer protein --ms-time-unit minutes` | Run all 5 phases |
 | `bash run_pipeline.sh --study-id PXD028735 --layer protein --dry-run` | Dry-run all phases |
 | `bash run_pipeline.sh --study-id PXD028735 --layer protein --skip-phases 1,2` | Skip phases 1 and 2 |
 
@@ -480,19 +480,22 @@ End-to-end orchestrator that runs all five phases sequentially for one study.
 
 ```bash
 bash run_pipeline.sh --help
-bash run_pipeline.sh --study-id PXD028735 --layer protein
-bash run_pipeline.sh --study-id PXD028735 --layer phospho --organism "Mus musculus"
-bash run_pipeline.sh --study-id PXD028735 --layer protein --skip-phases 1,2
+bash run_pipeline.sh --study-id PXD028735 --layer protein --ms-time-unit minutes
+bash run_pipeline.sh --study-id PXD028735 --layer protein --ms-time-unit hours --organism "Mus musculus"
+bash run_pipeline.sh --study-id PXD028735 --layer protein --ms-time-unit minutes --skip-phases 1,2
 bash run_pipeline.sh --study-id PXD028735 --layer protein --dry-run
 ```
 
 | Argument | Required | Description |
 |----------|----------|-------------|
 | `--study-id ID` | Yes | PRIDE/GEO accession or internal study ID |
-| `--layer protein\|phospho` | Yes | MS quantification layer |
+| `--layer protein` | Yes | MS quantification layer. `--layer phospho` is rejected: exit status 2 before any phase starts, because the MS pipeline has no validated site-level statistical route and protein statistics must never be stored as phospho |
 | `--organism "NAME"` | No | Species (default: `Homo sapiens`) |
+| `--ms-time-unit minutes\|hours\|days` | Real mode | Unit of the MS timepoint labels (e.g. `T60`); required for Phase 4 when `--execution-mode real` |
+| `--execution-mode synthetic\|real` | No | Provenance mode recorded in layer sidecars (default: `real`) |
+| `--source-dataset NAME` | No | Source dataset label recorded in sidecars (default: the study id) |
 | `--dry-run` | No | Print commands without executing |
-| `--skip-phases LIST` | No | Comma-separated phases to skip, e.g. `1,2` |
+| `--skip-phases LIST` | No | Comma-separated phases to skip, e.g. `1,3` |
 
 Writes orchestration log to `logs/run_pipeline_<STUDY_ID>_<TIMESTAMP>.log`.
 
@@ -856,6 +859,7 @@ python data/idmap/build_idmap.py
 bash run_pipeline.sh \
     --study-id PXD028735 \
     --layer    protein \
+    --ms-time-unit minutes \
     --organism "Homo sapiens"
 ```
 
@@ -965,7 +969,7 @@ nextflow run ms_pipeline/main.nf -profile conda ...
 ### `run_pipeline.sh` fails at Phase N
 Use `--skip-phases` to bypass already-completed phases:
 ```bash
-bash run_pipeline.sh --study-id PXD028735 --layer protein --skip-phases 1,2,3
+bash run_pipeline.sh --study-id PXD028735 --layer protein --ms-time-unit minutes --skip-phases 1,2,3
 ```
 
 ---
