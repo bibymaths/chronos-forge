@@ -211,3 +211,95 @@ def test_shared_identifier_remains_layer_specific(tmp_path):
     assert len(combined) == 2
     assert combined.index.is_unique
     assert set(combined.index) == {"protein:P25963", "rna:ENSG00000100906"}
+
+
+def test_three_layer_study_from_stubs(tmp_path):
+    # Orchestration/contract test only: every number below is a Nextflow stub
+    # or synthetic fixture, not MSstats/MSstatsPTM/DESeq2 output.
+    nf_out = tmp_path / "nextflow"
+    execute(
+        "nextflow", "run", ROOT / "ms_pipeline/main.nf",
+        "-profile", "test,integration_test",
+        "-stub-run",
+        "-work-dir", tmp_path / "work",
+        "--raw_dir", MS_FIXTURE,
+        "--fasta", MS_FIXTURE / "human_small.fasta",
+        "--annotation", MS_FIXTURE / "annotation.csv",
+        "--contrasts", MS_FIXTURE / "contrasts.csv",
+        "--outdir", nf_out,
+        "--phospho_route", "msstatsptm",
+    )
+    protein_csv = nf_out / "ms/fold_changes.csv"
+    site_csv = nf_out / "phospho/phospho_site_unadjusted.csv"
+    assert protein_csv.is_file()
+    assert site_csv.is_file()
+    # No global profiling inputs -> no protein-adjusted estimate.
+    assert not (nf_out / "phospho/phospho_site_adjusted.csv").exists()
+
+    protein_dir = tmp_path / "protein_matrices"
+    protein_dir.mkdir()
+    execute(
+        sys.executable, ROOT / "etl/clean_to_timeseries.py",
+        "--mode", "ms",
+        "--input", protein_csv,
+        "--baseline", "T0",
+        "--study_type", "protein",
+        "--out_prefix", protein_dir / "protein",
+    )
+
+    phospho_dir = tmp_path / "phospho_matrices"
+    phospho_dir.mkdir()
+    execute(
+        sys.executable, ROOT / "etl/clean_to_timeseries.py",
+        "--mode", "phospho_site",
+        "--estimand", "unadjusted",
+        "--input", site_csv,
+        "--baseline", "T0",
+        "--out_prefix", phospho_dir / "phospho",
+    )
+
+    deseq_dir = tmp_path / "deseq2"
+    deseq_dir.mkdir()
+    pd.DataFrame({
+        "gene_id": ["ENSG00000100906", "ENSG00000109320"],
+        "log2FoldChange": [1.25, -0.75],
+        "padj": [0.01, 0.20],
+    }).to_csv(deseq_dir / "T6h_vs_T0.deseq2.results.tsv", sep="\t", index=False)
+
+    rna_dir = tmp_path / "rna_matrices"
+    rna_dir.mkdir()
+    execute(
+        sys.executable, ROOT / "etl/clean_to_timeseries.py",
+        "--mode", "rna",
+        "--input", deseq_dir,
+        "--idmap", IDMAP,
+        "--baseline", "T0",
+        "--out_prefix", rna_dir / "rna",
+    )
+
+    study_parent = tmp_path / "studies"
+    execute(
+        sys.executable, ROOT / "apps/api/scripts/ingest_study.py",
+        "--study_id", "TEST_THREE_LAYER001",
+        "--protein-dir", protein_dir,
+        "--phospho-dir", phospho_dir,
+        "--rna-dir", rna_dir,
+        "--outdir", study_parent,
+    )
+
+    study = study_parent / "TEST_THREE_LAYER001"
+    manifest = json.loads((study / "study.json").read_text())
+    assert set(manifest["layers"]) == {"protein", "phospho", "rna"}
+
+    for layer_json in (phospho_dir / "phospho_layer.json", study / "phospho/layer.json"):
+        phospho_meta = json.loads(layer_json.read_text())
+        assert phospho_meta["scientific_validation"] == "not_validated"
+        assert phospho_meta["estimand"] == "site_abundance_unadjusted"
+
+    combined = pd.read_csv(study / "combined/logFC_matrix.csv", index_col="feature_id")
+    assert combined.index.is_unique
+    protein_ids = {i.split(":", 1)[1] for i in combined.index if i.startswith("protein:")}
+    phospho_ids = {i.split(":", 1)[1] for i in combined.index if i.startswith("phospho:")}
+    assert protein_ids and phospho_ids
+    assert protein_ids.isdisjoint(phospho_ids)
+    assert {"Q04206_S536", "P25963_S32_S36"} <= phospho_ids

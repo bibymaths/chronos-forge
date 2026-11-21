@@ -57,4 +57,95 @@ nextflow_pipeline {
                 "ProteinName,Label,logFC,adj.pvalue,issue"
         }
     }
+
+    test("MSstatsPTM route emits site-level stub") {
+        when {
+            params {
+                raw_dir = "${moduleTestDir}/fixtures/ms"
+                fasta = "${moduleTestDir}/fixtures/ms/human_small.fasta"
+                annotation = "${moduleTestDir}/fixtures/ms/annotation.csv"
+                contrasts = "${moduleTestDir}/fixtures/ms/contrasts.csv"
+                outdir = "${outputDir}"
+                phospho = true
+                phospho_route = "msstatsptm"
+            }
+        }
+
+        then {
+            assert workflow.success
+            assert workflow.trace.failed().size() == 0
+            assert workflow.trace.tasks().size() == 17
+
+            // Protein-level output is unchanged by the site-level route.
+            def protein = path("${outputDir}/ms/fold_changes.csv")
+            assert protein.exists()
+            assert protein.readLines()[0] ==
+                "ProteinName,Label,logFC,adj.pvalue,issue"
+
+            def unadj = path("${outputDir}/phospho/phospho_site_unadjusted.csv")
+            assert unadj.exists()
+            def lines = unadj.readLines()
+            assert lines[0] ==
+                "Protein,Label,log2FC,SE,Tvalue,DF,pvalue,adj.pvalue,issue,MissingPercentage,ImputationPercentage"
+            assert lines.size() == 4
+            assert lines[1].startsWith("Q04206_S536,T60_vs_T0,")
+            assert lines[2].startsWith("Q04206_S468,T60_vs_T0,")
+            assert lines[3].startsWith("P25963_S32_S36,T60_vs_T0,")
+
+            assert !path("${outputDir}/phospho/phospho_site_adjusted.csv").exists()
+        }
+    }
+
+    test("MSstatsPTM route with global profiling emits adjusted stub") {
+        when {
+            params {
+                raw_dir = "${moduleTestDir}/fixtures/ms"
+                fasta = "${moduleTestDir}/fixtures/ms/human_small.fasta"
+                annotation = "${moduleTestDir}/fixtures/ms/annotation.csv"
+                contrasts = "${moduleTestDir}/fixtures/ms/contrasts.csv"
+                outdir = "${outputDir}"
+                phospho = true
+                phospho_route = "msstatsptm"
+                ptm_global_evidence = "${moduleTestDir}/fixtures/ms/global_evidence.txt"
+                ptm_global_protein_groups = "${moduleTestDir}/fixtures/ms/global_proteinGroups.txt"
+                ptm_global_annotation = "${moduleTestDir}/fixtures/ms/global_annotation.csv"
+            }
+        }
+
+        then {
+            assert workflow.success
+            assert workflow.trace.failed().size() == 0
+            assert workflow.trace.tasks().size() == 17
+
+            def unadj = path("${outputDir}/phospho/phospho_site_unadjusted.csv")
+            assert unadj.exists()
+            assert !unadj.readLines()[0].contains("Adjusted")
+
+            def adj = path("${outputDir}/phospho/phospho_site_adjusted.csv")
+            assert adj.exists()
+            def lines = adj.readLines()
+            assert lines[0] ==
+                "Protein,Label,log2FC,SE,Tvalue,DF,pvalue,adj.pvalue,GlobalProtein,Adjusted"
+            assert lines[0].endsWith(",GlobalProtein,Adjusted")
+            assert lines.size() == 4
+        }
+    }
+
+    test("invalid phospho_route fails") {
+        when {
+            params {
+                raw_dir = "${moduleTestDir}/fixtures/ms"
+                fasta = "${moduleTestDir}/fixtures/ms/human_small.fasta"
+                annotation = "${moduleTestDir}/fixtures/ms/annotation.csv"
+                contrasts = "${moduleTestDir}/fixtures/ms/contrasts.csv"
+                outdir = "${outputDir}"
+                phospho_route = "phosphosite_from_sites_txt"
+            }
+        }
+
+        then {
+            assert workflow.failed
+            assert workflow.trace.tasks().size() == 0
+        }
+    }
 }

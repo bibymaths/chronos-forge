@@ -9,8 +9,10 @@ fold-change matrices via ProteoWizard → MaxQuant → MSstats.
 
 ### Purpose
 Orchestrates the full mass spectrometry quantification workflow:
-raw `.raw` files → mzML conversion → QC → MaxQuant protein/phospho
-quantification → MSstats group comparison → `results/ms/fold_changes.csv`.
+raw `.raw` files → mzML conversion → QC → MaxQuant search → MSstats
+**protein-level** group comparison → `results/ms/fold_changes.csv`.
+An optional, separately gated site-level route (`--phospho_route msstatsptm`)
+runs MSstatsPTM and writes to `results/phospho/` (see below).
 
 ### Inputs
 | Parameter | Description |
@@ -24,7 +26,9 @@ quantification → MSstats group comparison → `results/ms/fold_changes.csv`.
 ### Outputs
 | Path | Description |
 |------|-------------|
-| `results/ms/fold_changes.csv` | MSstats group comparison result |
+| `results/ms/fold_changes.csv` | MSstats protein-level group comparison result |
+| `results/phospho/phospho_site_unadjusted.csv` | Only with `--phospho_route msstatsptm`: MSstatsPTM `PTM.Model` (site-level, unadjusted). **Not validated.** |
+| `results/phospho/phospho_site_adjusted.csv` | Only with `--phospho_route msstatsptm` **and** all three `--ptm_global_*` inputs: MSstatsPTM `ADJUSTED.Model` (protein-adjusted site estimate; a distinct estimand, never merged with the unadjusted file). **Not validated.** |
 | `results/ms/qc/` | Per-file mzQC JSON reports |
 | `results/ms/search/` | MaxQuant `combined/txt/` output |
 | `results/ms/reports/` | Nextflow HTML report, timeline, trace |
@@ -57,7 +61,9 @@ nextflow run ms_pipeline/main.nf -profile docker,test
 ### Optional arguments
 - `--mqpar PATH` — MaxQuant XML template (default: `conf/mqpar_template.xml`)
 - `--outdir PATH` — results root (default: `results`)
-- `--phospho BOOL` — enable phospho (STY) quantification (default: `true`)
+- `--phospho BOOL` — (stub/test only) whether the MaxQuant stub emits `Phospho (STY)Sites.txt` (default: `true`). This file is **ignored** by `msstats_format.R`: it is not site-level group-comparison evidence.
+- `--phospho_route none|msstatsptm` — site-level phosphorylation route (default: `none`, which runs nothing extra). `msstatsptm` runs `bin/msstatsptm_compare.R` (MSstatsPTM `MaxQtoMSstatsPTMFormat` → `dataSummarizationPTM` → `groupComparisonPTM`) on the MaxQuant `evidence.txt`; any other value is an error. **Unvalidated scaffold**: written against the MSstatsPTM 2.14.0 manual, pinned container ships 2.12.0, argument compatibility unverified, never run on real data.
+- `--ptm_global_evidence PATH`, `--ptm_global_protein_groups PATH`, `--ptm_global_annotation PATH` — optional unmodified global-profiling run for the protein-adjusted estimate; give all three or none (partial sets are an error).
 - `--qc_min_ms2 INT` — minimum MS2 spectrum count threshold (default: `1000`)
 - `--qc_min_tic FLOAT` — minimum TIC threshold (default: `1e6`)
 - `-profile PROFILE` — `docker`, `test`, or comma-joined (e.g. `docker,test`)
@@ -116,6 +122,8 @@ cat work/<hash>/.command.err
 ### Notes
 - Pipeline **exits with error** if `--raw_dir`, `--fasta`, `--annotation`, or `--contrasts` are missing.
 - Pipeline **exits with error** if no `.raw` files are found in `--raw_dir`.
+- Pipeline **exits with error** if `--phospho_route` is not `none`/`msstatsptm`, or if only some of the `--ptm_global_*` inputs are given.
+- `-stub-run` outputs (including the 3-site MSstatsPTM stub) are synthetic placeholders that test orchestration only; they are not MSstats/MSstatsPTM results.
 - Re-runs should use a new `--outdir` path (new `analysis_id` or `pipeline_version`) to avoid overwriting.
 - The `test` profile sets `params.outdir = "results/ms_test"` and uses toy data from `data/ms/`.
 - Docker images: `proteowizard:3.0.19302`, `maxquant/maxquant:2.4.2`, see `conf/docker.config` for full list.
