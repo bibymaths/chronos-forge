@@ -230,3 +230,39 @@ class TestApiPost:
             parsed = json.loads(body, parse_constant=_reject)  # bare NaN/Infinity would raise
             assert parsed["padj"][0][1] is None
             assert "null" in body
+
+
+# -- final fix wave C2 -------------------------------------------------
+
+
+def test_docstring_path_matches_etl_layout():
+    import etl.db_write as dbw
+    assert "results/clean/protein/protein_logFC_matrix.csv" in dbw.__doc__
+    assert "ms_protein" not in dbw.__doc__
+
+
+def test_explicit_sidecars_with_nonstandard_names(tmp_path, matrix_pair):
+    import shutil
+    lfc_path, padj_path = matrix_pair
+    src = bundle_paths_for(lfc_path)
+    d = tmp_path / "renamed"
+    d.mkdir()
+    names = {"lfc": "a.csv", "padj": "b.csv", "feature_md": "c.tsv", "meta": "d.json"}
+    for k, n in names.items():
+        shutil.copy(src[k], d / n)
+    main(["--lfc_matrix", str(d / "a.csv"), "--padj_matrix", str(d / "b.csv"),
+          "--feature_metadata", str(d / "c.tsv"), "--layer_json", str(d / "d.json"),
+          "--study_id", "S", "--layer", "protein", "--outdir", str(tmp_path / "out")])
+    assert (tmp_path / "out" / "S" / "protein" / "layer.json").is_file()
+
+
+def test_cli_value_error_exits_2(tmp_path, matrix_pair):
+    import subprocess
+    lfc_path, padj_path = matrix_pair
+    odd = tmp_path / "odd.csv"
+    odd.write_bytes(lfc_path.read_bytes())
+    env = {k: v for k, v in os.environ.items() if k not in ("API_BASE_URL", "API_TOKEN")}
+    r = subprocess.run([sys.executable, str(ROOT / "etl" / "db_write.py"), "--lfc_matrix", str(odd),
+                        "--padj_matrix", str(padj_path), "--study_id", "S", "--layer", "protein",
+                        "--outdir", str(tmp_path / "o")], capture_output=True, text=True, env=env)
+    assert r.returncode == 2 and r.stderr.startswith("error:"), r.stderr

@@ -9,8 +9,8 @@ API_BASE_URL is not set).
 Usage
 -----
     python3 etl/db_write.py \
-        --lfc_matrix  results/clean/ms_protein_logFC_matrix.csv \
-        --padj_matrix results/clean/ms_protein_padj_matrix.csv \
+        --lfc_matrix  results/clean/protein/protein_logFC_matrix.csv \
+        --padj_matrix results/clean/protein/protein_padj_matrix.csv \
         [--layer_json ... --feature_metadata ...]   # default: sibling bundle files \
         --study_id    PXD028735 \
         --layer       protein \
@@ -119,7 +119,10 @@ def main(argv: list[str] | None = None) -> None:
     args = parser.parse_args(argv)
 
     lfc_path = Path(args.lfc_matrix)
-    defaults = bundle_paths_for(lfc_path)
+    # Sibling defaults are derived only when a sidecar path is not given (the
+    # derivation requires the canonical *_logFC_matrix.csv name).
+    defaults = (bundle_paths_for(lfc_path)
+                if args.feature_metadata is None or args.layer_json is None else {})
     paths = {
         "lfc": lfc_path,
         "padj": Path(args.padj_matrix),
@@ -159,6 +162,6 @@ def main(argv: list[str] | None = None) -> None:
 if __name__ == "__main__":
     try:
         main()
-    except (ContractError, FileExistsError, FileNotFoundError) as exc:
+    except (ValueError, FileExistsError, FileNotFoundError) as exc:  # ContractError is a ValueError
         print(f"error: {exc}", file=sys.stderr)
         sys.exit(2)

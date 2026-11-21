@@ -290,6 +290,6 @@ def main(argv: list[str] | None = None) -> Path:
 if __name__ == "__main__":
     try:
         main()
-    except (LegacyLayerError, ContractError, FileExistsError, FileNotFoundError) as exc:
+    except (ValueError, FileExistsError, FileNotFoundError) as exc:  # incl. LegacyLayerError, ContractError
         print(f"error: {exc}", file=sys.stderr)
         sys.exit(2)

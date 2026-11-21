@@ -480,3 +480,12 @@ def test_real_rna_rejects_non_ensembl_ids(tmp_path):
         "log2FoldChange": [1.0, 2.0], "padj": [0.01, 0.02]})
     with pytest.raises(ContractError, match="Ensembl"):
         _rna(d, execution_mode="real", source_dataset="GSE1", organism="Homo sapiens")
+
+
+def test_etl_cli_value_error_exits_2(tmp_path):
+    import subprocess
+    p = _write_ms(tmp_path, [_row("P1", "TNF_T0 vs CTRL_T0")])
+    r = subprocess.run([sys.executable, str(ETL), "--mode", "ms", "--input", str(p),
+                        "--out_prefix", str(tmp_path / "o")], capture_output=True, text=True)
+    assert r.returncode == 2 and r.stderr.startswith("error:"), r.stderr
+    assert "measured contrast at baseline timepoint" in r.stderr

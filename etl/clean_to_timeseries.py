@@ -402,7 +402,7 @@ def phospho_site_to_matrix(csv_path, baseline="T0", out_prefix=None, *, estimand
         rej.to_csv(f"{out_prefix}_rejected_features.tsv", sep="\t", index=False)
     return bundle
 
-if __name__ == "__main__":
+def main(argv: list[str] | None = None) -> None:
     p = argparse.ArgumentParser()
     p.add_argument("--mode", choices=["ms", "rna", "phospho_site"], required=True,
                    help="phospho_site: MSstatsPTM groupComparisonPTM output (requires --estimand)")
@@ -427,7 +427,7 @@ if __name__ == "__main__":
                    choices=list(SAMPLE_ENRICHMENTS),
                    help="ms/phospho_site only: enrichment of the MS acquisition (default unknown); "
                         "real protein layers require 'none'")
-    args = p.parse_args()
+    args = p.parse_args(argv)
     if args.execution_mode == "real" and not (args.organism or "").strip():
         p.error("--organism is required with --execution-mode real (no default)")
     if args.mode == "rna" and args.idmap is None:
@@ -451,3 +451,11 @@ if __name__ == "__main__":
                       source_dataset=args.source_dataset, execution_mode=args.execution_mode,
                       lfc_shrinkage=args.lfc_shrinkage)
     print(f"Done. Written: {args.out_prefix}_logFC_matrix.csv")
+
+
+if __name__ == "__main__":
+    try:
+        main()
+    except (ValueError, FileNotFoundError) as exc:  # ContractError is a ValueError
+        print(f"error: {exc}", file=sys.stderr)
+        sys.exit(2)

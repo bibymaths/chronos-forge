@@ -269,3 +269,10 @@ def test_phospho_multiple_rejected_files_error(tmp_path):
     with pytest.raises(ValueError, match="rejected_features"):
         prepare_study_dir("S", tmp_path / "studies", phospho_dir=d)
     assert not (tmp_path / "studies" / "S").exists()
+
+
+def test_cli_value_error_exits_2(tmp_path):
+    r = subprocess.run([sys.executable, str(ROOT / "apps/api/scripts/ingest_study.py"),
+                        "--study_id", "S", "--outdir", str(tmp_path / "s")],
+                       capture_output=True, text=True, cwd=tmp_path)
+    assert r.returncode == 2 and r.stderr.startswith("error:") and "At least one" in r.stderr
