@@ -149,7 +149,12 @@ def _doc_examples():
 def test_doc_examples_found():
     names = {d for d, _, _ in _doc_examples()}
     assert names == {"README.md", "ChronosForge_Curation_Reference.md"}
-    assert len(_doc_examples()) >= 14
+    # Guard against the extractor silently finding nothing: the README must keep
+    # both a dry-run example and a real-mode example (each executed below).
+    readme = [c for d, _, c in _doc_examples() if d == "README.md"]
+    assert any("--dry-run" in c for c in readme)
+    assert any("--execution-mode real" in c for c in readme)
+    assert len(_doc_examples()) >= 5
 
 
 @pytest.mark.parametrize("doc,line,cmd", _doc_examples(), ids=lambda v: str(v)[:60])

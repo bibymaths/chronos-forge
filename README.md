@@ -1,162 +1,127 @@
-# chronos-forge
+# ChronosForge
 
-Production-grade HPC proteomics pipeline integrating mass spectrometry
-quantification and RNA-seq differential abundance into a unified time-series
-database.
+ChronosForge curates mass-spectrometry proteomics, phosphoproteomics and RNA-seq
+time-course data into reproducible, versioned study outputs. It combines Nextflow
+DSL2 pipelines (MaxQuant → MSstats, nf-core/rnaseq → nf-core/differentialabundance),
+a Python ETL that turns fold-change tables into validated time-series matrices, a
+study assembler with three independent data layers (`protein`, `phospho`, `rna`),
+and an HPC results framework with manifests, SHA-256 checksums and atomic release
+finalization.
+
+> **Scientific status.** The software contracts are tested; the statistics are not.
+> CI and the bundled tests use synthetic fixtures and Nextflow `-stub-run`. They do
+> **not** validate MSstats, MSstatsPTM or DESeq2 results. Phosphosite layers are
+> always `not_validated`. See [§2](#2-scientific-status-and-limitations).
 
 ---
 
-## Table of Contents
+## Contents
 
-1. [Project overview](#1-project-overview)
-2. [Repository structure](#2-repository-structure)
-3. [Storage model and data lifecycle](#3-storage-model-and-data-lifecycle)
-4. [Installation / environment setup](#4-installation--environment-setup)
-5. [Command overview](#5-command-overview)
-6. [Testing Before Dataset Curation](#6-testing-before-dataset-curation)
-7. [Running pipelines](#7-running-pipelines)
-8. [Orchestration scripts](#8-orchestration-scripts)
-9. [Python utilities](#9-python-utilities)
-10. [Results structure](#10-results-structure)
+1. [Overview](#1-overview)
+2. [Scientific status and limitations](#2-scientific-status-and-limitations)
+3. [Quick start](#3-quick-start)
+4. [Repository layout](#4-repository-layout)
+5. [Study data model (schema 2.0)](#5-study-data-model-schema-20)
+6. [Pipeline phases](#6-pipeline-phases)
+7. [End-to-end orchestration: `run_pipeline.sh`](#7-end-to-end-orchestration-run_pipelinesh)
+8. [Migrating legacy `ms`/`rna` studies](#8-migrating-legacy-msrna-studies)
+9. [HPC storage, results and provenance](#9-hpc-storage-results-and-provenance)
+10. [Testing and verification](#10-testing-and-verification)
 11. [Logs and debugging](#11-logs-and-debugging)
-12. [Provenance and manifests](#12-provenance-and-manifests)
-13. [Cleanup policy](#13-cleanup-policy)
-14. [Common workflows](#14-common-workflows)
-15. [Troubleshooting](#15-troubleshooting)
+12. [Cleanup policy](#12-cleanup-policy)
+13. [Common workflows](#13-common-workflows)
+14. [Troubleshooting](#14-troubleshooting)
+15. [Further reading](#15-further-reading)
 
 ---
 
-## 1. Project overview
+## 1. Overview
 
-chronos-forge processes large-scale proteomics time-course datasets in five phases:
+ChronosForge processes one study in five phases:
 
-| Phase | Component | What it does |
-|-------|-----------|--------------|
-| 1 | `data/` scripts | Fetch raw MS and RNA-seq data from public repositories |
-| 2 | `ms_pipeline/` | Convert `.raw` → mzML, run MaxQuant, MSstats → fold-change matrix |
-| 3 | `rna_pipeline/` | nf-core/rnaseq alignment, nf-core/differentialabundance DESeq2 |
-| 4 | `etl/` | Harmonise MS and RNA fold-change matrices to time-series format |
-| 5 | `apps/api/` | Ingest curated matrices into the ChronosForge database |
+| Phase | Component | What it does | Main output |
+|-------|-----------|--------------|-------------|
+| 1 | `data/` | Fetch raw MS (PRIDE) and RNA-seq data; build the Ensembl ↔ UniProt ID map | raw files, `data/idmap/*.tsv` |
+| 2 | `ms_pipeline/` | `.raw` → mzML (ProteoWizard) → MaxQuant → MSstats protein-level group comparison. Optional, gated MSstatsPTM site-level route | `results/ms/fold_changes.csv`, `results/phospho/*.csv` |
+| 3 | `rna_pipeline/` | nf-core/rnaseq alignment/quantification → nf-core/differentialabundance (DESeq2) | `results/rna/diffabundance/deseq2/` |
+| 4 | `etl/clean_to_timeseries.py` | Convert each assay's contrasts into a validated **layer bundle** (logFC/padj matrices + feature metadata + `layer.json`) | `results/clean/<layer>/` |
+| 5 | `etl/db_write.py`, `apps/api/scripts/ingest_study.py` | Upload/write layers; assemble a schema-2.0 study directory | `results/studies/<study-id>/` |
 
-All runs are tracked in the `hpc_storage/` directory tree with provenance,
-manifests, and checksums for every analysis.
+The three layers are **three assays, not three labels for the same numbers**:
 
----
+| Stored key | Display label | Feature unit | Primary `feature_id` |
+|------------|---------------|--------------|----------------------|
+| `protein` | Protein abundance | Protein or documented protein group | MSstats `ProteinName` verbatim (UniProt accession or `;`-joined group) |
+| `phospho` | Phosphosite abundance | Site-resolved modified residue(s) | Site key, e.g. `Q04206_S536`, `P25963_S32_S36`, `P19838-2_S337` |
+| `rna` | RNA expression | Gene | Ensembl gene ID; UniProt/symbol only as crosswalk metadata |
 
-## 2. Repository structure
-
-```
-chronos-forge/
-├── run_pipeline.sh              # End-to-end orchestrator (Phases 1–5)
-├── requirements.txt             # Python dependencies
-│
-├── data/
-│   ├── ms/
-│   │   └── fetch_sample.py      # Download MS data from PRIDE
-│   ├── rna/
-│   │   └── fetch_sample.py      # Download RNA-seq data
-│   └── idmap/
-│       └── build_idmap.py       # Build UniProt ↔ Ensembl ID map
-│
-├── ms_pipeline/                 # Phase 2 — Nextflow DSL2 MS pipeline
-│   ├── main.nf
-│   ├── nextflow.config
-│   ├── conf/
-│   │   ├── base.config
-│   │   ├── docker.config
-│   │   └── test.config
-│   ├── modules/
-│   │   ├── integrity.nf
-│   │   ├── msconvert.nf
-│   │   ├── maxquant.nf
-│   │   ├── msstats.nf
-│   │   └── mzqc_check.nf
-│   ├── bin/
-│   │   └── mzqc_check.py
-│   └── tests/
-│       └── test_ms_pipeline.nf.test
-│
-├── rna_pipeline/                # Phase 3 — RNA-seq wrappers
-│   ├── run_rnaseq.sh
-│   ├── run_diffabundance.sh
-│   └── validate_rnaseq_output.py
-│
-├── etl/                         # Phase 4 — Time-series ETL
-│   ├── clean_to_timeseries.py
-│   └── db_write.py
-│
-├── apps/api/scripts/            # Phase 5 — Study ingestion
-│   └── ingest_study.py
-│
-├── hpc_storage/                 # HPC directory framework
-│   ├── raw_archive/
-│   ├── processing/
-│   ├── results/
-│   ├── metadata/
-│   ├── manifests/
-│   ├── logs/
-│   ├── configs/
-│   ├── references/
-│   ├── scripts/                 # Setup, validation, cleanup utilities
-│   └── docs/
-│
-└── tests/                       # pytest test suite
-    ├── test_phase1.py
-    ├── test_phase3.py
-    ├── test_phase4.py
-    ├── test_phase5.py
-    └── test_hpc_storage.py
-```
+Every analysis is tracked in the `hpc_storage/` tree with provenance, a file
+manifest and checksums ([§9](#9-hpc-storage-results-and-provenance)).
 
 ---
 
-## 3. Storage model and data lifecycle
+## 2. Scientific status and limitations
 
-```
-raw_archive/   →   processing/   →   results/   →   database
-   (ingest)       (active jobs)     (curated)      (Phase 5)
-```
+Read this before using any output for analysis.
 
-| Directory | Purpose | Lifecycle |
-|-----------|---------|-----------|
-| `raw_archive/` | Immutable input files; checksummed on ingest | **Permanent** |
-| `processing/` | Active job scratch, staging, working dirs | **Ephemeral** — purge freely |
-| `results/` | Curated, versioned analysis outputs | **Permanent** |
-| `metadata/` | Dataset/analysis/job registries (CSV/YAML) | **Permanent** |
-| `manifests/` | Machine-readable file inventories | **Permanent** |
-| `logs/` | Scheduler + pipeline logs | **Permanent** |
-| `configs/` | Versioned parameter files for all runs | **Permanent** |
-| `references/` | Reference genomes, FASTA, annotations | **Permanent** |
-
-Results use a 4-level path: `results/<PROJECT>/<DATASET>/<ANALYSIS>/<VERSION>/`
-
-**Example paths:**
-```
-hpc_storage/raw_archive/PXD028735/DATASET001/20240315_HeLa_T0_rep1.raw
-hpc_storage/results/PXD028735/DATASET001/ANALYSIS001/v1.0.0/tables/fold_changes.csv
-hpc_storage/logs/pipeline/PXD028735/ANALYSIS001_20240315T143000_job12345.log
-hpc_storage/configs/PXD028735/DATASET001/ANALYSIS001_v1.0.0_config.yaml
-```
+- **No statistics are validated by the test suite.** All unit, integration and
+  nf-test runs use synthetic fixtures or Nextflow stubs. They check orchestration and
+  data contracts, not MSstats, MSstatsPTM or DESeq2 numerical validity.
+- **Phosphosite (`phospho`) layers are always `scientific_validation: not_validated`.**
+  - The default MS route is protein-level only. The MaxQuant `Phospho (STY)Sites.txt`
+    file is ignored, because it is not site-level group-comparison evidence.
+  - `run_pipeline.sh --layer phospho` therefore exits with status 2.
+- **The MSstatsPTM route is an unvalidated scaffold.** It is enabled with
+  `--phospho_route msstatsptm` in the MS pipeline.
+  - Its R code is syntax-checked only and has never run on real data.
+  - It was written against the MSstatsPTM 2.14.0 manual; the pinned container is
+    2.12.0, and argument compatibility between the two is unverified.
+  - No localization-probability filter is applied. Sites are MaxQuant
+    best-localization assignments, recorded as
+    `mapping_status = site_assigned_unfiltered_localization`.
+- **Protein and phospho layers must come from separate acquisitions.**
+  - A protein roll-up of phospho-enriched evidence is not global protein abundance.
+  - The ETL records `provenance.sample_enrichment`, and a real-mode protein layer is
+    rejected unless it is `none`.
+  - The protein-adjusted site estimate needs a separate, unenriched global-profiling
+    run.
+- **Baseline columns are placeholders.** `logFC = 0` and `padj = 1` at the baseline
+  timepoint are inserted by the ETL and declared as such in `layer.json`. They are
+  not differential tests. Missing values stay `NaN`.
+- **The `combined/` view is not biological integration.** It is a block-diagonal
+  union of the layers with prefixed rows and columns and structural `NaN`.
+  `integration.status` stays `not_assessed` unless real evidence is supplied.
+- **Synthetic and stub outputs are labelled.** They carry `execution_mode: synthetic`
+  and are never experimental results.
 
 ---
 
-## 4. Installation / environment setup
+## 3. Quick start
+
+Requirements:
+
+- Python ≥ 3.12 with [uv](https://docs.astral.sh/uv/)
+- Nextflow (CI uses 26.04.0 with Java 21)
+- nf-test (CI uses 0.9.5)
+- Docker for real pipeline runs; tests need no containers
 
 ```bash
-# Clone and enter repository
 git clone https://github.com/bibymaths/chronos-forge.git
 cd chronos-forge
 
-# Install Python dependencies
-pip install -r requirements.txt
+# Python environment pinned by uv.lock (pip alternative: pip install -r requirements.txt)
+uv sync --locked
 
-# Verify Nextflow (≥ 23.10)
-nextflow -version
+# Verify the installation (no real data, no containers needed)
+uv run --locked python -m pytest tests/ -q
+uv run --locked python -m pytest integration_tests/ -q      # needs nextflow on PATH
+nf-test test ms_pipeline/tests/test_ms_pipeline.nf.test     # Nextflow stub runs
+bash run_pipeline.sh --study-id TEST001 --layer protein --dry-run
+```
 
-# Verify nf-test (optional, for pipeline unit tests)
-nf-test --version
+Optional environment variables used throughout this README:
 
-# Set environment variables (add to ~/.bashrc or an env file)
+```bash
 export PROJECT_ROOT=/scratch/chronos-forge
 export HPC_STORAGE=${PROJECT_ROOT}/hpc_storage
 export RAW_DIR=${HPC_STORAGE}/raw_archive
@@ -165,280 +130,196 @@ export RESULTS_DIR=${HPC_STORAGE}/results
 export METADATA_DIR=${HPC_STORAGE}/metadata
 export CONFIG_DIR=${HPC_STORAGE}/configs
 export REFERENCES_DIR=${HPC_STORAGE}/references
-export LOG_DIR=${HPC_STORAGE}/logs
 ```
 
 ---
 
-## 5. Command overview
-
-### Top-level orchestration
-
-| Command | Description |
-|---------|-------------|
-| `bash run_pipeline.sh --help` | Show full usage |
-| `bash run_pipeline.sh --study-id PXD028735 --layer protein --execution-mode real --ms-time-unit minutes --organism "Homo sapiens" --ms-enrichment none` | Run all 5 phases on real data (see [§8](#run_pipelinesh) for the real-mode flags) |
-| `bash run_pipeline.sh --study-id TEST001 --layer protein --dry-run` | Dry-run all phases (default `--execution-mode synthetic`) |
-| `bash run_pipeline.sh --study-id PXD028735 --layer protein --execution-mode real --ms-time-unit minutes --organism "Homo sapiens" --ms-enrichment none --skip-phases 1,2` | Real run, skipping phases 1 and 2 |
-
-### Nextflow pipelines
-
-| Command | Description |
-|---------|-------------|
-| `nextflow run ms_pipeline/main.nf -profile docker,test` | MS pipeline test run |
-| `nextflow run ms_pipeline/main.nf -profile docker --raw_dir ...` | MS pipeline full run |
-| `bash rna_pipeline/run_rnaseq.sh` | RNA-seq alignment |
-| `bash rna_pipeline/run_diffabundance.sh` | Differential abundance |
-| `bash rna_pipeline/run_rnaseq.sh --dry-run` | Dry-run RNA-seq |
-
-### HPC storage utilities
-
-| Command | Description |
-|---------|-------------|
-| `python hpc_storage/scripts/create_project_structure.py --help` | Show usage |
-| `python hpc_storage/scripts/validate_results_tree.py --results-root PATH` | Validate results |
-| `python hpc_storage/scripts/generate_manifest.py --analysis-dir PATH` | Generate manifest |
-| `python hpc_storage/scripts/cleanup_processing.py --processing-dir PATH` | Dry-run cleanup |
-| `bash hpc_storage/scripts/cleanup_scratch.sh --processing-dir PATH` | Dry-run scratch purge |
-
-### Python utilities
-
-| Command | Description |
-|---------|-------------|
-| `python data/ms/fetch_sample.py --help` | MS data download |
-| `python data/rna/fetch_sample.py --help` | RNA data download |
-| `python data/idmap/build_idmap.py --help` | ID map construction |
-| `python etl/clean_to_timeseries.py --help` | Phase 4 ETL |
-| `python etl/db_write.py --help` | Phase 5 DB write |
-| `python apps/api/scripts/ingest_study.py --help` | Phase 5 study ingestion |
-| `python rna_pipeline/validate_rnaseq_output.py` | RNA-seq QC validation |
-
-### Tests
-
-| Command | Description |
-|---------|-------------|
-| `python -m pytest tests/ -v` | Run full test suite |
-| `python -m pytest tests/test_phase1.py -v` | Phase 1 tests only |
-| `python -m pytest tests/test_hpc_storage.py -v` | HPC storage tests |
-
----
-
-## 6. Testing Before Dataset Curation
-
-Run these checks **before processing any real dataset** to confirm that the
-environment, directory structure, configuration, and pipelines are all working.
-
-### 6.1 Environment checks
-
-```bash
-# Python version and dependencies
-python3 --version                    # must be ≥ 3.9
-python3 -m pip check                 # no broken dependencies
-python3 -c "import pandas, yaml, pytest; print('OK')"
-
-# Nextflow
-nextflow -version                    # must be ≥ 23.10
-
-# nf-test (pipeline unit testing)
-nf-test --version
-
-# Docker (for pipeline containers)
-docker info
-```
-
-### 6.2 Directory structure validation
-
-```bash
-# Check that hpc_storage directory layout exists
-ls hpc_storage/raw_archive hpc_storage/processing hpc_storage/results \
-   hpc_storage/metadata hpc_storage/manifests hpc_storage/logs \
-   hpc_storage/configs hpc_storage/references
-
-# Create structure for a test project (dry-run first)
-python hpc_storage/scripts/create_project_structure.py \
-    --project  TEST001 \
-    --dataset  DATASET001 \
-    --analysis ANALYSIS001 \
-    --version  v0.0.1 \
-    --base-dir hpc_storage \
-    --dry-run
-
-# Create it for real
-python hpc_storage/scripts/create_project_structure.py \
-    --project  TEST001 \
-    --dataset  DATASET001 \
-    --analysis ANALYSIS001 \
-    --version  v0.0.1 \
-    --base-dir hpc_storage
-```
-
-### 6.3 Schema / config validation
-
-```bash
-# Validate a results directory structure
-python hpc_storage/scripts/validate_results_tree.py \
-    --results-root hpc_storage/results/TEST001/DATASET001/ANALYSIS001/v0.0.1
-
-# Check Nextflow config syntax (no run)
-nextflow config ms_pipeline/main.nf -profile docker
-
-# View resolved test parameters
-nextflow config ms_pipeline/main.nf -profile docker,test
-```
-
-### 6.4 Dry-run checks
-
-```bash
-# Dry-run the full pipeline orchestrator
-bash run_pipeline.sh \
-    --study-id TEST001 \
-    --layer    protein \
-    --dry-run
-
-# Dry-run RNA-seq wrapper
-bash rna_pipeline/run_rnaseq.sh --dry-run
-
-# Dry-run differential abundance wrapper
-bash rna_pipeline/run_diffabundance.sh --dry-run
-```
-
-### 6.5 Manifest / provenance validation
-
-```bash
-# Generate manifest for the test analysis (once created)
-python hpc_storage/scripts/generate_manifest.py \
-    --analysis-dir hpc_storage/results/TEST001/DATASET001/ANALYSIS001/v0.0.1
-
-# Verify checksums
-sha256sum --check \
-    hpc_storage/results/TEST001/DATASET001/ANALYSIS001/v0.0.1/checksums.sha256
-
-# Validate results tree compliance
-python hpc_storage/scripts/validate_results_tree.py \
-    --results-root hpc_storage/results/TEST001/DATASET001/ANALYSIS001/v0.0.1
-```
-
-### 6.6 Small synthetic / toy test run
-
-```bash
-# Phase 2 (MS pipeline) — test profile, toy data
-cd ms_pipeline
-nextflow run main.nf -profile docker,test
-cd ..
-
-# Phase 2 nf-test specs
-nf-test test ms_pipeline/tests/ --profile docker,test
-
-# Full unit test suite (all phases, synthetic fixtures, no real data)
-python -m pytest tests/ -v --tb=short
-
-# Individual phase tests
-python -m pytest tests/test_phase1.py -v
-python -m pytest tests/test_phase3.py -v
-python -m pytest tests/test_phase4.py -v
-python -m pytest tests/test_phase5.py -v
-python -m pytest tests/test_hpc_storage.py -v
-```
-
-### 6.7 Inspect logs
-
-```bash
-# Nextflow engine log (in the directory where you ran nextflow)
-cat .nextflow.log | tail -50
-
-# Find and inspect a failed work directory
-grep "FAILED" .nextflow.log
-ls work/<hash>/
-cat work/<hash>/.command.err
-
-# Orchestration log from run_pipeline.sh
-ls logs/
-cat logs/run_pipeline_TEST001_*.log
-```
-
-### 6.8 Confirm outputs landed in correct directories
-
-```bash
-# After a test run, check expected output locations
-ls hpc_storage/results/TEST001/DATASET001/ANALYSIS001/v0.0.1/
-ls hpc_storage/results/TEST001/DATASET001/ANALYSIS001/v0.0.1/qc/
-ls hpc_storage/results/TEST001/DATASET001/ANALYSIS001/v0.0.1/tables/
-ls hpc_storage/results/TEST001/DATASET001/ANALYSIS001/v0.0.1/reports/
-
-# Confirm no stray files in results root
-find hpc_storage/results -maxdepth 1 -type f   # should be empty
-```
-
-### 6.9 Verify no temp files polluted results/
-
-```bash
-# Check for unexpected temp files
-find hpc_storage/results/ -name "*.tmp" -o -name "work" -type d
-find hpc_storage/results/ -name ".nextflow*"
-
-# Confirm processing/ scratch is separate
-ls hpc_storage/processing/scratch/
-ls hpc_storage/processing/staging/
-```
-
-### 6.10 Final checklist before running real datasets
+## 4. Repository layout
 
 ```
-[ ] python -m pytest tests/ -v                                     passes
-[ ] nextflow run ms_pipeline/main.nf -profile docker,test          passes
-[ ] nf-test test ms_pipeline/tests/ --profile docker,test          passes
-[ ] bash run_pipeline.sh --study-id TEST001 --layer protein --dry-run  prints correctly
-[ ] bash rna_pipeline/run_rnaseq.sh --dry-run                      prints correctly
-[ ] bash rna_pipeline/run_diffabundance.sh --dry-run               prints correctly
-[ ] python hpc_storage/scripts/create_project_structure.py --dry-run  prints correctly
-[ ] python hpc_storage/scripts/validate_results_tree.py runs        passes
-[ ] nextflow config ms_pipeline/main.nf -profile docker             no errors
-[ ] docker info                                                     daemon is running
-[ ] nextflow -version                                               ≥ 23.10
-[ ] python3 -m pip check                                            no broken deps
-[ ] hpc_storage/ directory tree exists                              confirmed
+chronos-forge/
+├── run_pipeline.sh                  # End-to-end orchestrator (Phases 1–5)
+├── pyproject.toml, uv.lock          # Python 3.12 environment (requirements.txt for pip)
+│
+├── data/                            # Phase 1
+│   ├── ms/fetch_sample.py           #   download MS raw files from PRIDE; annotation/contrasts CSVs
+│   ├── rna/fetch_sample.py          #   RNA-seq samplesheets and download
+│   └── idmap/build_idmap.py         #   Ensembl ↔ UniProt map (*.tsv; rebuilds the files when run)
+│
+├── ms_pipeline/                     # Phase 2 — Nextflow DSL2
+│   ├── main.nf, nextflow.config, conf/
+│   ├── modules/                     #   msconvert, maxquant, msstats, msstatsptm, integrity, mzqc_check
+│   ├── bin/                         #   msstats_format.R, msstats_compare.R, msstatsptm_compare.R,
+│   │                                #   check_contrasts.R, mzqc_check.py
+│   └── tests/                       #   nf-test spec + synthetic fixtures
+│
+├── rna_pipeline/                    # Phase 3 — nf-core wrappers + QC validation
+│
+├── etl/                             # Phases 4–5
+│   ├── clean_to_timeseries.py       #   contrasts → validated layer bundles
+│   └── db_write.py                  #   one layer → API (HTTP) or local layer directory
+│
+├── apps/api/
+│   ├── contracts/                   # Shared layer/study contract (stdlib + pandas)
+│   │   ├── layers.py, validate.py   #   LayerMeta/StudyMeta, validators
+│   │   ├── bundle.py                #   bundle read/write
+│   │   ├── phosphosite.py           #   site-key parsing
+│   │   ├── timepoints.py            #   timepoint/unit parsing and ordering
+│   │   ├── feature_md.py            #   feature metadata helpers
+│   │   └── legacy.py                #   v1 reader and v1 → v2 converter
+│   └── scripts/ingest_study.py      # Phase 5 study assembler
+│
+├── hpc_storage/                     # HPC directory framework + scripts/ + docs/
+├── tests/                           # Unit tests (pytest)
+├── integration_tests/               # Cross-phase tests (pytest + Nextflow stubs)
+├── docs/                            # Architecture contract, migration design and plan
+└── .github/workflows/e2e_test.yml   # CI
 ```
 
 ---
 
-## 7. Running pipelines
+## 5. Study data model (schema 2.0)
 
-### 7.1 MS pipeline (Phase 2)
+### 5.1 Layer bundles
+
+The ETL writes one **bundle** per layer: four files sharing a prefix. In a study
+directory the same files appear without the prefix.
+
+| File | Content |
+|------|---------|
+| `<prefix>_logFC_matrix.csv` | Index `feature_id`; columns `logFC_<timepoint>` in the layer's timepoint order |
+| `<prefix>_padj_matrix.csv` | Same index and timepoints; columns `padj_<timepoint>` |
+| `<prefix>_feature_metadata.tsv` | One row per feature: `feature_id, source_id, id_namespace, mapping_status, provenance` plus layer-specific columns |
+| `<prefix>_layer.json` | Layer metadata (schema `2.0`) |
+
+Layer-specific columns in `feature_metadata.tsv`:
+
+| Layer | Additional columns |
+|-------|--------------------|
+| `protein` | `protein_ids`, `is_protein_group`, `gene_names` (protein groups are never split or collapsed) |
+| `phospho` | `protein_accession, isoform, residues, positions, multiplicity, localization_prob, localization_class, source_site_id, global_protein, organism` |
+| `rna` | `ensembl_gene_id, gene_symbol, uniprot_crosswalk, crosswalk_status (unique/multiple/none), shared_uniprot` |
+
+`layer.json` records, among other fields:
+
+- the layer identity: `layer_id`, `measurement_type`, `assay`, `feature_id_namespace`, `organism`;
+- time: `time_unit`, `timepoints`, `time_values`, and `source_contrast_labels` (the original contrast label behind each column);
+- the baseline policy: `{"logFC": "derived_zero", "padj": "not_tested_placeholder_one", "inserted_by": "etl"}`;
+- statistics: `contrast` (log base 2, numerator vs denominator), `statistical_method`, `estimand` (phospho only), `lfc_shrinkage` (RNA only);
+- missing-data semantics;
+- status: `source_dataset`, `execution_mode` (`synthetic|real`), `scientific_validation`;
+- `provenance`: generator, git commit, input SHA-256 hashes, `sample_enrichment`, and excluded or dropped rows.
+
+### 5.2 Validation rules
+
+Every writer and reader validates a bundle; a violation raises a `ContractError`.
+The rules are:
+
+- **Uniqueness:** `feature_id` is unique within a layer.
+- **Alignment:** the logFC, padj and feature-metadata files have the same feature
+  order, and the matrices have the same timepoint order as `layer.json`.
+- **Values:** padj is finite in [0, 1] or `NaN`; logFC is finite or `NaN`. `NaN` is
+  never coerced to a number.
+- **Baseline:** the baseline columns are exactly 0 (logFC) and 1 (padj) and are
+  declared in `layer.json`. A layer with no features, or with only the baseline
+  timepoint, is rejected.
+- **Phospho keys:** each phospho `feature_id` must parse as a site key and
+  round-trip exactly. Its metadata columns must match the parsed key.
+- **Real mode:** `execution_mode = real` rejects placeholders. These are
+  `NOT_ESTABLISHED`, `REQUIRED_*`, `LEGACY_V1*`, `SYNTHETIC`, `time_unit = unknown`
+  and an empty `source_dataset`.
+  - A real `protein` layer additionally needs `sample_enrichment = none`.
+  - A real `rna` layer needs Ensembl gene IDs.
+- **Validation status:** `scientific_validation = validated` requires real mode and a
+  `validation_record`. A phospho layer can never be validated.
+
+### 5.3 Study directory
+
+```
+<outdir>/<STUDY_ID>/
+├── study.json                 # schema 2.0: layer index, integration status, combined-view description
+├── protein/   {logFC_matrix.csv, padj_matrix.csv, feature_metadata.tsv, layer.json}
+├── phospho/   {..., rejected_features.tsv}   # rejected site rows, carried from the ETL
+├── rna/       {...}
+└── combined/  {logFC_matrix.csv, padj_matrix.csv}   # optional, non-integrated view
+```
+
+A study may contain any one, two or all three layers. A missing `phospho` layer
+means no defensible phosphosite result exists; it is never filled with protein values.
+
+The `combined/` view prefixes rows and columns (`protein:P25963`,
+`rna:logFC_T6h`). It keeps `NaN` and is declared
+`{"view_type": "block_diagonal_union", "integrated": false}` in `study.json`.
+
+`integration.status` is `not_assessed` by default. `compatible` is refused unless
+all of these hold:
+
+- evidence is given;
+- every layer is real;
+- all layers share organism, time unit and execution mode;
+- no layer has `time_unit = unknown`.
+
+Matching column names such as `T60` and `T6h` never establish comparability.
+
+---
+
+## 6. Pipeline phases
+
+### 6.1 Phase 1 — data fetching
 
 ```bash
-export PROJECT_ROOT=/scratch/chronos-forge
-export RAW_DIR=${PROJECT_ROOT}/hpc_storage/raw_archive/PXD028735/DATASET001
-export REFERENCES_DIR=${PROJECT_ROOT}/hpc_storage/references
-export CONFIG_DIR=${PROJECT_ROOT}/hpc_storage/configs/PXD028735/DATASET001
-export RESULTS_DIR=${PROJECT_ROOT}/hpc_storage/results/PXD028735/DATASET001/ANALYSIS001/v1.0.0
+uv run --locked python data/ms/fetch_sample.py --project-accession PXD028735   # MS raw files (PRIDE)
+uv run --locked python data/rna/fetch_sample.py                               # RNA-seq data
+uv run --locked python data/idmap/build_idmap.py                              # rebuilds data/idmap/*.tsv from UniProt
+```
 
+`build_idmap.py` has no `--help` and no dry-run. Running it overwrites the
+committed `data/idmap/*.tsv` with a fresh UniProt query.
+
+### 6.2 Phase 2 — MS pipeline (Nextflow)
+
+```bash
 nextflow run ms_pipeline/main.nf \
     -profile docker \
-    --raw_dir     "${RAW_DIR}" \
+    --raw_dir     "${RAW_DIR}/PXD028735/DATASET001" \
     --fasta       "${REFERENCES_DIR}/human_uniprot_2024.fasta" \
-    --annotation  "${CONFIG_DIR}/annotation.csv" \
-    --contrasts   "${CONFIG_DIR}/contrasts.csv" \
-    --outdir      "${RESULTS_DIR}" \
-    -with-report  "${RESULTS_DIR}/reports/nextflow_report.html" \
-    -with-timeline "${RESULTS_DIR}/reports/nextflow_timeline.html" \
-    -with-trace   "${RESULTS_DIR}/reports/nextflow_trace.tsv" \
+    --annotation  "${CONFIG_DIR}/PXD028735/DATASET001/annotation.csv" \
+    --contrasts   "${CONFIG_DIR}/PXD028735/DATASET001/contrasts.csv" \
+    --outdir      "${RESULTS_DIR}/PXD028735/DATASET001/ANALYSIS001/v1.0.0" \
+    -with-report  "${RESULTS_DIR}/PXD028735/DATASET001/ANALYSIS001/v1.0.0/reports/nextflow_report.html" \
     -resume
 ```
 
-See [`ms_pipeline/README.md`](ms_pipeline/README.md) for full documentation.
+- **Required inputs:** `--raw_dir`, `--fasta`, `--annotation`, `--contrasts`. The
+  pipeline stops if any is missing or if no `.raw` files are found.
+- **Contrasts check:** `contrasts.csv` must have the columns
+  `Name,Numerator,Denominator`, and `Name` must equal
+  `<numerator time>_vs_<denominator time>`. For example,
+  `T60_vs_T0,TNF_T60,TNF_T0` is valid. This is checked before MSstats loads.
+- **Output:** `<outdir>/ms/fold_changes.csv` holds the protein-level MSstats group
+  comparison.
+- **Optional site-level route (unvalidated):** add `--phospho_route msstatsptm`.
+  - It writes `<outdir>/phospho/phospho_site_unadjusted.csv`, the MSstatsPTM
+    `PTM.Model`.
+  - If you also pass all three of `--ptm_global_evidence`,
+    `--ptm_global_protein_groups` and `--ptm_global_annotation`, it writes
+    `phospho_site_adjusted.csv`, the `ADJUSTED.Model`. That is a distinct estimand,
+    in a separate file.
+  - The global evidence must come from a separate, unenriched run. A file identical
+    to the PTM evidence is rejected.
+- **Profiles:**
+  - `docker` uses containers for real runs.
+  - `integration_test` runs local with no containers.
+  - `test` uses `data/ms/` toy inputs, which need Phase 1 data and a
+    `data/ms/human_small.fasta` that the repository does not ship.
 
-### 7.2 RNA-seq pipeline (Phase 3)
+Full parameter reference: [`ms_pipeline/README.md`](ms_pipeline/README.md).
+
+### 6.3 Phase 3 — RNA-seq pipeline
 
 ```bash
-# Step 1: Alignment + quantification
-bash rna_pipeline/run_rnaseq.sh \
-    --input   data/rna/samplesheet.csv \
-    --outdir  results/rna/rnaseq
-
-# Step 2: Validate outputs
-python rna_pipeline/validate_rnaseq_output.py
-
-# Step 3: Differential abundance
+bash rna_pipeline/run_rnaseq.sh --input data/rna/samplesheet.csv --outdir results/rna/rnaseq
+uv run --locked python rna_pipeline/validate_rnaseq_output.py
 bash rna_pipeline/run_diffabundance.sh \
     --input     data/rna/samplesheet.csv \
     --matrix    results/rna/rnaseq/star_salmon/salmon.merged.gene_counts.tsv \
@@ -446,313 +327,320 @@ bash rna_pipeline/run_diffabundance.sh \
     --outdir    results/rna/diffabundance
 ```
 
-See [`rna_pipeline/README.md`](rna_pipeline/README.md) for full documentation.
+Both wrappers accept `--profile`, `--dry-run` and `--help`. See
+[`rna_pipeline/README.md`](rna_pipeline/README.md).
 
-### 7.3 Nextflow resume behavior
+### 6.4 Phase 4 — ETL to layer bundles
 
-All wrappers and direct invocations pass `-resume` by default.
-Nextflow resumes from cache automatically on reruns of unchanged steps.
-To force a full re-run, delete the `.nextflow/` cache or use a new `--outdir`.
+```bash
+# Protein layer (MSstats protein-level output)
+uv run --locked python etl/clean_to_timeseries.py \
+    --mode ms --study_type protein \
+    --input results/ms/fold_changes.csv --baseline T0 \
+    --out_prefix results/clean/protein/protein \
+    --time-unit minutes --organism "Homo sapiens" --sample-enrichment none \
+    --source-dataset PXD028735 --execution-mode real
 
-### 7.4 SLURM / HPC cluster
+# RNA layer (DESeq2 *.deseq2.results.tsv contrasts; Ensembl IDs stay primary)
+uv run --locked python etl/clean_to_timeseries.py \
+    --mode rna \
+    --input results/rna/diffabundance/deseq2 --idmap data/idmap/ensembl_to_uniprot.tsv \
+    --baseline T0 --out_prefix results/clean/rna/rna \
+    --organism "Homo sapiens" --source-dataset GSE150318 --execution-mode real
 
-Add a `slurm` profile to `ms_pipeline/nextflow.config`:
-```groovy
-profiles {
-    slurm {
-        process.executor = 'slurm'
-        process.queue    = 'compute'
-        process.memory   = '32 GB'
-        process.cpus     = 8
-        process.time     = '24h'
-    }
-}
+# Phospho layer (MSstatsPTM output from --phospho_route msstatsptm; always not_validated)
+uv run --locked python etl/clean_to_timeseries.py \
+    --mode phospho_site --estimand unadjusted \
+    --input results/phospho/phospho_site_unadjusted.csv --baseline T0 \
+    --out_prefix results/clean/phospho/phospho --time-unit minutes \
+    --organism "Homo sapiens" --sample-enrichment phospho --source-dataset PXD028735
 ```
-Then run: `nextflow run ms_pipeline/main.nf -profile docker,slurm ...`
+
+| Argument | Applies to | Default | Description |
+|----------|------------|---------|-------------|
+| `--mode ms\|rna\|phospho_site` | all | required | Input type |
+| `--input PATH` | all | required | MSstats CSV, DESeq2 directory, or MSstatsPTM CSV |
+| `--out_prefix PATH` | all | required | Bundle prefix (parent directory is created) |
+| `--baseline LABEL` | all | `T0` | Baseline timepoint; contrasts must use it as reference |
+| `--time-unit minutes\|hours\|days\|unknown` | all | `unknown` | Unit of bare labels such as `T60`; never inferred. Labels such as `T6h` carry their own unit |
+| `--organism NAME` | all | `Homo sapiens` (synthetic only) | Required in real mode |
+| `--source-dataset NAME` | all | `SYNTHETIC` | Rejected as a placeholder in real mode |
+| `--execution-mode synthetic\|real` | all | `synthetic` | Provenance mode |
+| `--study_type protein\|phospho` | `ms` | `protein` | `phospho` is rejected: MSstats protein output is never phospho |
+| `--idmap PATH` | `rna` | — | Ensembl/UniProt/symbol crosswalk TSV (ignored with a warning for `ms`) |
+| `--lfc-shrinkage VALUE` | `rna` | `unknown` | `none\|apeglm\|ashr\|normal\|unknown` |
+| `--estimand unadjusted\|protein_adjusted` | `phospho_site` | required | Which MSstatsPTM model the input holds |
+| `--sample-enrichment none\|phospho\|unknown` | `ms`, `phospho_site` | `unknown` | Recorded as `provenance.sample_enrichment`; a real protein layer requires `none` |
+
+The ETL rejects the following input. Nothing is written when any of them occurs:
+
+- duplicate `(feature, timepoint)` rows (they are never averaged);
+- a measured contrast at the baseline timepoint (`TNF_T0 vs CTRL_T0`);
+- a label without a contrast separator;
+- a reference other than `--baseline`;
+- differing condition prefixes (`TNF_T60 vs CTRL_T0`);
+- two labels for the same physical time (`T60` and `T60m`);
+- mixed explicit units;
+- an empty result.
+
+Timepoints are ordered by value, so `T30 < T60 < T120`.
+
+For phospho input, the ETL also:
+
+- writes `<prefix>_rejected_features.tsv` (one row per rejected input row:
+  `source_site_id, Label, reason`);
+- rejects multi-protein IDs, non-STY residues and invalid positions;
+- rejects any canonical site key that has more than one source string, instead of
+  merging them.
+
+### 6.5 Phase 5 — database write and study assembly
+
+```bash
+# Write or upload one layer
+uv run --locked python etl/db_write.py \
+    --lfc_matrix  results/clean/protein/protein_logFC_matrix.csv \
+    --padj_matrix results/clean/protein/protein_padj_matrix.csv \
+    --study_id PXD028735 --layer protein --outdir results/db_local
+
+# Assemble a study from one, two or three layer directories
+uv run --locked python apps/api/scripts/ingest_study.py \
+    --study_id PXD028735 \
+    --protein-dir results/clean/protein \
+    --rna-dir     results/clean/rna \
+    --outdir      results/studies
+```
+
+**`db_write.py`**:
+
+- It reads the `layer.json` and `feature_metadata.tsv` next to `--lfc_matrix`. You
+  can override them with `--layer_json` and `--feature_metadata`. `--layer` must
+  equal the bundle's `layer_id`.
+- When `API_BASE_URL` and `API_TOKEN` are set, it POSTs a schema-2.0 JSON body to
+  `/api/v1/studies/<id>/layers/<layer>`, with `NaN` sent as `null`.
+- Otherwise it writes a local layer directory under `--outdir`. It refuses to
+  overwrite an existing one.
+
+**`ingest_study.py`**:
+
+- Each `--protein-dir`, `--phospho-dir` and `--rna-dir` must contain exactly one
+  bundle whose `layer_id` matches the flag.
+- All inputs are validated before anything is written. The study is then built
+  atomically, and an existing study directory is never overwritten.
+- `--no-combined` skips the combined view.
+- `--ms_dir` has been removed and exits with status 2 (see [§8](#8-migrating-legacy-msrna-studies)).
 
 ---
 
-## 8. Orchestration scripts
+## 7. End-to-end orchestration: `run_pipeline.sh`
 
-### `run_pipeline.sh`
-
-End-to-end orchestrator that runs all five phases sequentially for one study.
+`run_pipeline.sh` runs Phases 1–5 for one study and records provenance in each
+layer's `layer.json`.
 
 ```bash
 bash run_pipeline.sh --help
 bash run_pipeline.sh --study-id TEST001 --layer protein --dry-run
 bash run_pipeline.sh --study-id PXD028735 --layer protein --execution-mode real --ms-time-unit minutes --organism "Homo sapiens" --ms-enrichment none
-bash run_pipeline.sh --study-id PXD028735 --layer protein --execution-mode real --ms-time-unit hours --organism "Mus musculus" --ms-enrichment none
-bash run_pipeline.sh --study-id PXD028735 --layer protein --execution-mode real --ms-time-unit minutes --organism "Homo sapiens" --ms-enrichment none --skip-phases 1,2
+bash run_pipeline.sh --study-id PXD028735 --layer protein --execution-mode real --ms-time-unit hours --organism "Mus musculus" --ms-enrichment none --skip-phases 1,2
 ```
-
-The default `--execution-mode` is `synthetic`, so an unflagged run is recorded as
-synthetic. **Real runs must pass `--execution-mode real` together with
-`--ms-time-unit`, `--organism` and `--ms-enrichment none`**; the script exits with
-an error before any phase if one is missing (Phase 4 needs them). `--ms-enrichment
-none` is a curator assertion that the MS input for the protein layer is an
-unenriched (global-proteome) acquisition: the protein and phospho layers must come
-from separate acquisitions, and a protein roll-up of phospho-enriched evidence is not
-global protein abundance.
 
 | Argument | Required | Description |
 |----------|----------|-------------|
-| `--study-id ID` | Yes | PRIDE/GEO accession or internal study ID |
-| `--layer protein` | Yes | MS quantification layer. `--layer phospho` is rejected: exit status 2 before any phase starts, because the MS pipeline has no validated site-level statistical route and protein statistics must never be stored as phospho |
-| `--execution-mode synthetic\|real` | No | Provenance mode recorded in layer sidecars (default: `synthetic`; real runs must pass `real`) |
-| `--organism "NAME"` | Real mode | Species; required with `--execution-mode real` (no default). Synthetic runs default to `Homo sapiens` |
-| `--ms-time-unit minutes\|hours\|days` | Real mode | Unit of the MS timepoint labels (e.g. `T60`); required for Phase 4 when `--execution-mode real` |
-| `--ms-enrichment none\|phospho\|unknown` | Real mode | Enrichment of the MS acquisition feeding the protein layer (default `unknown`), passed to the ETL as `--sample-enrichment`. Real runs require `none` |
-| `--source-dataset NAME` | No | Source dataset label recorded in sidecars (default: the study id) |
-| `--dry-run` | No | Print commands without executing |
-| `--skip-phases LIST` | No | Comma-separated phases to skip, e.g. `1,3` |
+| `--study-id ID` | yes | PRIDE/GEO accession or internal study ID |
+| `--layer protein` | yes | MS layer. `--layer phospho` exits with status 2 before any phase: there is no validated site-level route |
+| `--execution-mode synthetic\|real` | no | Default `synthetic`. Real runs must also pass the three flags below |
+| `--organism NAME` | real mode | Species (synthetic default `Homo sapiens`) |
+| `--ms-time-unit minutes\|hours\|days` | real mode | Unit of the MS timepoint labels (e.g. `T60`) |
+| `--ms-enrichment none\|phospho\|unknown` | real mode | Curator assertion about the MS acquisition; real runs need `none` |
+| `--source-dataset NAME` | no | Recorded source dataset (default: the study ID) |
+| `--skip-phases LIST` | no | Comma-separated phases to skip, e.g. `1,3` |
+| `--dry-run` | no | Print commands without running them |
 
-Writes orchestration log to `logs/run_pipeline_<STUDY_ID>_<TIMESTAMP>.log`.
+Missing real-mode flags stop the run before any phase starts.
 
-### `rna_pipeline/run_rnaseq.sh`
+Outputs, under the repository root:
 
-Wrapper for nf-core/rnaseq. See [§7.2](#72-rna-seq-pipeline-phase-3) and
-[`rna_pipeline/README.md`](rna_pipeline/README.md).
+| Path | Contents |
+|------|----------|
+| `results/ms/` | MSstats output (Phase 2) |
+| `results/clean/protein/`, `results/clean/rna/` | Layer bundles (Phase 4) |
+| `results/db_local/<study-id>/` | Local `db_write` output (Phase 5) |
+| `results/studies/<study-id>/` | Assembled schema-2.0 study (Phase 5) |
+| `logs/run_pipeline_<study-id>_<timestamp>.log` | Orchestration log (`LOG_DIR` overrides) |
 
-### `rna_pipeline/run_diffabundance.sh`
-
-Wrapper for nf-core/differentialabundance. See [§7.2](#72-rna-seq-pipeline-phase-3) and
-[`rna_pipeline/README.md`](rna_pipeline/README.md).
-
-### `hpc_storage/scripts/cleanup_scratch.sh`
-
-Purge `processing/scratch/` and `processing/staging/`.
-See [`hpc_storage/scripts/README.md`](hpc_storage/scripts/README.md).
+Phase 5 refuses existing output directories, so a re-run for the same study ID needs
+those directories moved first or a new study ID.
 
 ---
 
-## 9. Python utilities
+## 8. Migrating legacy `ms`/`rna` studies
 
-### Data fetching (Phase 1)
+Breaking changes in study schema 2.0:
 
-```bash
-# Fetch MS data from PRIDE
-python data/ms/fetch_sample.py --project-accession PXD028735
-
-# Fetch RNA-seq data
-python data/rna/fetch_sample.py
-
-# Build UniProt ↔ Ensembl ID map
-python data/idmap/build_idmap.py
-```
-
-### ETL — Time-series matrices (Phase 4)
-
-Each run writes a validated layer bundle: `<out_prefix>_logFC_matrix.csv`,
-`<out_prefix>_padj_matrix.csv`, `<out_prefix>_feature_metadata.tsv` and
-`<out_prefix>_layer.json` (study schema 2.0, see below).
-
-```bash
-# Protein layer (MSstats protein-level output)
-python etl/clean_to_timeseries.py \
-    --mode       ms \
-    --input      results/ms/fold_changes.csv \
-    --baseline   T0 \
-    --out_prefix results/clean/protein/protein \
-    --study_type protein \
-    --time-unit  minutes \
-    --organism   "Homo sapiens" \
-    --sample-enrichment none \
-    --source-dataset PXD028735 \
-    --execution-mode real
-
-# RNA layer (DESeq2 contrasts; Ensembl gene IDs are the primary feature_id,
-# the UniProt/symbol crosswalk goes to feature_metadata.tsv)
-python etl/clean_to_timeseries.py \
-    --mode       rna \
-    --input      results/rna/diffabundance/deseq2 \
-    --idmap      data/idmap/ensembl_to_uniprot.tsv \
-    --baseline   T0 \
-    --out_prefix results/clean/rna/rna \
-    --time-unit  hours \
-    --organism   "Homo sapiens" \
-    --source-dataset GSE150318 \
-    --execution-mode real
-```
-
-| Argument | Required | Description |
-|----------|----------|-------------|
-| `--mode ms\|rna\|phospho_site` | Yes | Data modality. `phospho_site` reads MSstatsPTM `groupComparisonPTM` output (unvalidated route, see below) |
-| `--input PATH` | Yes | Input file or directory |
-| `--out_prefix PATH` | Yes | Output file prefix |
-| `--idmap PATH` | RNA only | Ensembl/UniProt/symbol crosswalk TSV. Accepted but ignored (with a warning) for `ms` |
-| `--baseline LABEL` | No (default `T0`) | Baseline timepoint label |
-| `--study_type protein\|phospho` | No (default `protein`) | MS only; `phospho` is rejected for protein-level MSstats output |
-| `--organism NAME` | Real mode | Recorded in `layer.json`; required with `--execution-mode real` (no default), synthetic default `Homo sapiens` |
-| `--time-unit minutes\|hours\|days\|unknown` | No (default `unknown`) | Unit of the timepoint labels; never inferred |
-| `--source-dataset NAME` | No (default `SYNTHETIC`) | Source dataset label; `SYNTHETIC` (any case) is rejected as a placeholder in real mode |
-| `--execution-mode synthetic\|real` | No (default `synthetic`) | Provenance mode; synthetic/stub output is never validated data |
-| `--estimand unadjusted\|protein_adjusted` | `phospho_site` only | Which MSstatsPTM model the input holds |
-| `--lfc-shrinkage VALUE` | No (default `unknown`) | RNA only: `none\|apeglm\|ashr\|normal\|unknown` |
-| `--sample-enrichment none\|phospho\|unknown` | No (default `unknown`) | `ms`/`phospho_site` only: enrichment of the MS acquisition, recorded as `provenance.sample_enrichment`. A real-mode protein layer is rejected unless it is `none` |
-
-Baseline columns (`logFC=0`, `padj=1`) are derived placeholders recorded as
-such in `layer.json`, not differential tests. Missing values stay NaN.
-
-Input contrasts are checked before anything is written: a measured contrast at the
-baseline timepoint (e.g. `TNF_T0 vs CTRL_T0`), a label without a contrast separator,
-a reference other than `--baseline`, differing condition prefixes
-(`TNF_T60 vs CTRL_T0`), or two labels for the same physical time (`T60` and `T60m`)
-raise an error. A layer with no surviving rows is an error; timepoints whose rows were
-all excluded are listed in `provenance.dropped_timepoints`. In real mode, RNA
-`feature_id`s must be Ensembl gene IDs (optionally versioned, `ENSG….N`; the version
-is stripped only for the crosswalk lookup, and `provenance.versioned_gene_ids` counts
-them).
-
-Phospho (`phospho_site`) feature metadata has `mapping_status =
-site_assigned_unfiltered_localization`: sites are MaxQuant best-localization
-assignments and **no localization-probability filter is applied**. Site strings that
-cannot be keyed, or several source strings that canonicalize to the same site key, are
-rejected (never merged) and written one row per input row to
-`<out_prefix>_rejected_features.tsv` (`source_site_id`, `Label`, `reason`).
-
-### Database write (Phase 5)
-
-```bash
-python etl/db_write.py \
-    --lfc_matrix  results/clean/protein/protein_logFC_matrix.csv \
-    --padj_matrix results/clean/protein/protein_padj_matrix.csv \
-    --study_id    PXD028735 \
-    --layer       protein \
-    --organism    "Homo sapiens"
-```
-
-`--layer_json` and `--feature_metadata` default to the siblings of `--lfc_matrix`;
-`--layer` must equal the `layer_id` in `layer.json`.
-Set `API_BASE_URL` and `API_TOKEN` environment variables to upload to the API
-(HTTP body `schema_version: "2.0"`, NaN sent as `null`); without them the script
-writes a local layer directory under `--outdir` (default: `studies/`) containing
-`layer.json` and `feature_metadata.tsv` (no `meta.json`).
-
-### Study ingestion (Phase 5)
-
-```bash
-python apps/api/scripts/ingest_study.py \
-    --study_id    TNF_timecourse \
-    --protein-dir results/clean/protein \
-    --rna-dir     results/clean/rna \
-    --outdir      studies
-```
-
-Each `--protein-dir` / `--phospho-dir` / `--rna-dir` must contain exactly one ETL
-bundle (the four files above) whose `layer_id` matches the flag. At least one layer
-is required. The assembler refuses to write into an existing study directory.
-`--no-combined` skips the combined view, which is a **non-integrated block-diagonal
-union** (`protein:`/`phospho:`/`rna:` prefixed rows and columns, NaN kept), not
-biological integration. `--ms_dir` is removed and exits with status 2.
-
-### Migration to study schema 2.0
-
-The study assembler now has three distinct layers: `protein`, `phospho`
-(phosphosite) and `rna`, each with its own `layer.json` and `feature_metadata.tsv`.
-Breaking changes:
-
-1. `--ms_dir` / `prepare_study_dir(ms_dir=...)` is a hard error
-   (`LegacyLayerError`, CLI exit 2). Use `--protein-dir` (and `--phospho-dir`).
-2. Study layout is v2: `protein/`, `phospho/`, `rna/` directories (not `ms/`),
-   `study.json` carries schema 2.0 and labels the combined view non-integrated.
-3. RNA `feature_id` is the Ensembl gene ID. UniProt/symbol are crosswalk columns in
-   `feature_metadata.tsv`; there is no legacy UniProt-keyed RNA mode.
-4. `etl/db_write.py` writes `layer.json` + `feature_metadata.tsv` and no longer
-   writes `meta.json`.
+1. `--ms_dir` and `prepare_study_dir(ms_dir=...)` are hard errors
+   (`LegacyLayerError`, CLI exit status 2). Use `--protein-dir` (and `--phospho-dir`).
+2. Study layout is v2: `protein/`, `phospho/`, `rna/` directories (no `ms/`). Each
+   has its own `layer.json` and `feature_metadata.tsv`, and `study.json` carries
+   `schema_version: "2.0"`.
+3. RNA `feature_id` is the Ensembl gene ID. UniProt and symbol are crosswalk
+   columns. There is no UniProt-keyed RNA mode.
+4. `db_write.py` writes `layer.json` and `feature_metadata.tsv`, not `meta.json`.
 5. The HTTP body sent by `db_write.py` is schema 2.0.
-6. `run_pipeline.sh --layer phospho` exits with status 2: the MS pipeline's
-   default route is protein-level and must never be stored as phospho.
-7. `run_pipeline.sh` defaults to `--execution-mode synthetic`; real runs must pass
+6. `run_pipeline.sh --layer phospho` exits with status 2.
+7. `run_pipeline.sh` defaults to `--execution-mode synthetic`. Real runs need
    `--execution-mode real --ms-time-unit … --organism … --ms-enrichment none`.
-8. The legacy converter requires `--organism` (no default).
 
-Scientific status, stated plainly:
-
-- Phospho layers are `not_validated`. The optional MSstatsPTM route
-  (`--phospho_route msstatsptm`, see [`ms_pipeline/README.md`](ms_pipeline/README.md))
-  is a stub-tested scaffold, not a validated pipeline: R was only syntax-checked,
-  it was written against the MSstatsPTM 2.14.0 manual while the container is pinned
-  to 2.12.0, and it has never run on real data.
-- Synthetic/stub outputs are marked `synthetic` and are not experimental results.
-- The combined view is a non-integrated block-diagonal union. `integration.status =
-  compatible` is refused when any layer is synthetic, has `time_unit=unknown`, or the
-  layers differ in organism, time unit or execution mode.
-- Protein and phospho layers must come from **separate acquisitions**: a protein
-  roll-up of phospho-enriched evidence is not global protein abundance. The protein
-  layer records `provenance.sample_enrichment`, and a real-mode protein layer is
-  rejected unless it is `none`.
-- Phospho sites are MaxQuant best-localization assignments with no
-  localization-probability filter (`mapping_status =
-  site_assigned_unfiltered_localization`). The assembler copies the phospho ETL's
-  `*_rejected_features.tsv` into `<study>/phospho/rejected_features.tsv`.
-
-Legacy v1 studies (`ms/` + `rna/`, unversioned `study.json`) stay on disk
-unchanged and are readable via `apps.api.contracts.legacy.read_v1_study`. To get a
-v2 copy, write a **new** study directory with the converter:
+Legacy v1 studies (`ms/` + `rna/` with an unversioned `study.json`) are never
+modified. Read them with `apps.api.contracts.legacy.read_v1_study`, or write a
+**new** v2 copy:
 
 ```bash
-python -m apps.api.contracts.legacy \
-    --src    studies/OLD_STUDY \
-    --outdir studies_v2 \
+uv run --locked python -m apps.api.contracts.legacy \
+    --src      studies/OLD_STUDY \
+    --outdir   studies_v2 \
     --assert-protein-level \
-    --note   "converted from v1; ms asserted protein-level by curator" \
+    --note     "converted from v1; ms asserted protein-level by curator" \
     --organism "Homo sapiens"
 ```
 
-`ms` becomes `protein` only with `--assert-protein-level`; a `phospho` layer is
-never created. v1 `rna` is converted only if its IDs are Ensembl (UniProt-keyed v1
-RNA is rejected). `--organism` is required (v1 recorded none). The time unit is
-resolved from the timepoint labels when they carry one (`T6h` → `hours`); bare labels
-such as `T60` give `time_unit=unknown`. Converted layers get
-`execution_mode=synthetic`, `scientific_validation=not_validated` and record
-`derived_from` (the resolved absolute source path and SHA-256 hashes of the source
-files).
+The converter behaves as follows:
 
-### HPC storage scripts
-
-See [`hpc_storage/scripts/README.md`](hpc_storage/scripts/README.md) for full documentation of:
-- `create_project_structure.py`
-- `register_dataset.py`
-- `validate_results_tree.py`
-- `generate_manifest.py`
-- `collect_provenance.py`
-- `cleanup_processing.py`
-- `cleanup_scratch.sh`
+- `ms` becomes `protein` only with `--assert-protein-level`. It never creates
+  `phospho`.
+- v1 `rna` is converted only when its IDs are Ensembl; UniProt-keyed v1 RNA is
+  rejected.
+- `--organism` is required, because v1 never recorded it.
+- The time unit is taken from labels that carry one (`T6h` → hours). Bare labels
+  give `time_unit = unknown`.
+- Converted layers are `execution_mode = synthetic` and `not_validated`. They record
+  `derived_from`: the absolute source path plus SHA-256 hashes of every source file.
 
 ---
 
-## 10. Results structure
+## 9. HPC storage, results and provenance
 
-Every analysis writes outputs under:
+### 9.1 Storage model
+
 ```
-hpc_storage/results/<PROJECT_ID>/<DATASET_ID>/<ANALYSIS_ID>/<VERSION>/
-├── qc/                   # Quality control reports and metrics
-├── summaries/            # High-level summary tables
-├── tables/               # Per-contrast fold-change tables (CSV/TSV)
-├── figures/              # Publication-quality figures
-├── exports/              # Downstream-ready exports
-├── search/               # Search engine output (MaxQuant combined/txt/)
-├── quant/                # Quantification intermediates
-├── reports/              # Nextflow HTML report, timeline, trace
-├── provenance.yaml       # Run provenance metadata
-├── run_manifest.json     # File inventory with SHA-256 hashes
-├── checksums.sha256      # sha256sum-format checksum file
-└── config_used.yaml      # Parameters used for this run
+raw_archive/  →  processing/  →  results/  →  database
+  (ingest)      (active jobs)   (curated)     (Phase 5)
 ```
 
-After a run:
+| Directory | Purpose | Lifecycle |
+|-----------|---------|-----------|
+| `raw_archive/` | Immutable input files, checksummed on ingest | permanent |
+| `processing/` | Job scratch, staging, working directories | ephemeral |
+| `results/` | Curated, versioned analysis outputs | permanent |
+| `metadata/` | Dataset/analysis/job registries (CSV/YAML) | permanent |
+| `manifests/` | Machine-readable file inventories | permanent |
+| `logs/` | Scheduler and pipeline logs | permanent |
+| `configs/` | Versioned parameter files | permanent |
+| `references/` | Reference genomes, FASTA, annotations | permanent |
+
+### 9.2 Versioned results
+
+Results live under `hpc_storage/results/<PROJECT>/<DATASET>/<ANALYSIS>/<vX.Y.Z>/`:
+
+```
+<VERSION>/
+├── qc/  summaries/  tables/  figures/  exports/  search/  quant/  reports/
+├── provenance.yaml      # operator, git commit, command, inputs, status
+├── run_manifest.json    # every file with size and SHA-256 (schema 1.0)
+├── checksums.sha256     # sha256sum format
+└── config_used.yaml     # parameters used for the run
+```
+
+Studies are usually exported under `exports/studies/<STUDY_ID>/`. The manifest hashes
+every file, including `study.json`, `layer.json`, `feature_metadata.tsv` and
+`rejected_features.tsv`, so tampering is detected by `sha256sum --check`.
+
+### 9.3 Create, register, manifest, validate
+
 ```bash
-# Generate manifest
-python hpc_storage/scripts/generate_manifest.py \
-    --analysis-dir "${RESULTS_DIR}"
+uv run --locked python hpc_storage/scripts/create_project_structure.py \
+    --project PXD028735 --dataset DATASET001 --analysis ANALYSIS001 --version v1.0.0 \
+    --base-dir hpc_storage            # add --dry-run to preview
 
-# Verify checksums
-sha256sum --check "${RESULTS_DIR}/checksums.sha256"
+uv run --locked python hpc_storage/scripts/register_dataset.py \
+    --dataset-id DATASET001 --project-id PXD028735 --sample-id HeLa_T0_rep1 \
+    --condition T0 --replicate 1 --raw-file "${RAW_DIR}/PXD028735/DATASET001/file.raw"
 
-# Validate compliance
-python hpc_storage/scripts/validate_results_tree.py \
-    --results-root "${RESULTS_DIR}"
+A=hpc_storage/results/PXD028735/DATASET001/ANALYSIS001/v1.0.0
+uv run --locked python hpc_storage/scripts/generate_manifest.py --analysis-dir "$A"
+sha256sum --check "$A/checksums.sha256"
+uv run --locked python hpc_storage/scripts/validate_results_tree.py --results-root "$A"
+uv run --locked python hpc_storage/scripts/collect_provenance.py \
+    --project-dir hpc_storage/results/PXD028735 --output hpc_storage/results/PXD028735/project_index.json
+```
+
+### 9.4 Release finalization
+
+`finalize_release.py publish` turns a staged analysis into an immutable release. It:
+
+1. validates the staged analysis and stamps provenance as `FINALIZED`;
+2. regenerates the manifest and checksums;
+3. writes an external digest ledger entry;
+4. renames the release into place with no-replace semantics.
+
+`verify` re-checks a published release against its ledger.
+
+```bash
+uv run --locked python hpc_storage/scripts/finalize_release.py publish \
+    --source <staged analysis dir> --destination <release dir> --ledger-dir <ledger dir>
+uv run --locked python hpc_storage/scripts/finalize_release.py verify \
+    --destination <release dir> --ledger-dir <ledger dir>
+```
+
+Finalized releases and their ledger entries are never modified in place; changes go
+into a new version. Details:
+[`hpc_storage/docs/release_finalization.md`](hpc_storage/docs/release_finalization.md).
+
+---
+
+## 10. Testing and verification
+
+| Suite | Command | What it covers |
+|-------|---------|----------------|
+| Unit | `uv run --locked python -m pytest tests/ -q` | Contracts, ETL, assembler, `db_write` local/HTTP parity (mocked), legacy converter, phosphosite keys, `run_pipeline.sh` gates and documented examples, HPC storage/finalization, R contrast check |
+| Integration | `uv run --locked python -m pytest integration_tests/ -v` | Nextflow stub → ETL → db_write/assembler, three-layer study from stubs, HPC release manifest and tamper detection |
+| Nextflow | `nf-test test ms_pipeline/tests/test_ms_pipeline.nf.test` | MS pipeline orchestration with stubs, incl. the MSstatsPTM route and invalid-parameter failures |
+| RNA wrappers | `bash rna_pipeline/run_rnaseq.sh --dry-run` and `bash rna_pipeline/run_diffabundance.sh --dry-run` | Command construction only |
+| R syntax | `Rscript -e 'for (f in Sys.glob("ms_pipeline/bin/*.R")) invisible(parse(file=f))'` | Parse check (MSstats/MSstatsPTM need not be installed) |
+
+Two tests in `tests/test_phase1.py` are skipped unless the Phase 1 raw MS and FASTQ
+data have been downloaded.
+
+**CI** (`.github/workflows/e2e_test.yml`) runs on every push and pull request in two
+jobs:
+
+- **Python regression tests:** `pytest tests/`.
+- **MS Nextflow integration (stub):** nf-test, then the four integration test
+  modules.
+
+A stub run of the MS pipeline on the bundled synthetic fixtures needs no containers
+and no MaxQuant/R. Use absolute paths, because relative fixture paths fail to stage:
+
+```bash
+F="$PWD/ms_pipeline/tests/fixtures/ms"
+nextflow run ms_pipeline/main.nf -profile test,integration_test -stub-run \
+    --raw_dir "$F" --fasta "$F/human_small.fasta" \
+    --annotation "$F/annotation.csv" --contrasts "$F/contrasts.csv" \
+    --outdir /tmp/chronos_stub_out
+```
+
+### Checklist before curating a real dataset
+
+```
+[ ] uv run --locked python -m pytest tests/ -q                       passes
+[ ] uv run --locked python -m pytest integration_tests/ -q           passes
+[ ] nf-test test ms_pipeline/tests/test_ms_pipeline.nf.test          passes
+[ ] bash run_pipeline.sh --study-id TEST001 --layer protein --dry-run    exits 0
+[ ] bash rna_pipeline/run_rnaseq.sh --dry-run                        exits 0
+[ ] bash rna_pipeline/run_diffabundance.sh --dry-run                 exits 0
+[ ] nextflow config ms_pipeline/main.nf -profile docker              no errors
+[ ] docker info                                                      daemon running
+[ ] hpc_storage/ tree created (create_project_structure.py)          confirmed
+[ ] annotation/contrasts reviewed; protein input is a global (unenriched) acquisition
+[ ] organism, time unit and source accession known for every layer
 ```
 
 ---
@@ -761,277 +649,120 @@ python hpc_storage/scripts/validate_results_tree.py \
 
 | Location | Content |
 |----------|---------|
-| `.nextflow.log` | Nextflow engine log (in launch directory) |
-| `work/<hash>/.command.log` | Per-process stdout |
-| `work/<hash>/.command.err` | Per-process stderr |
-| `work/<hash>/.command.run` | Exact shell script executed |
-| `results/…/reports/` | HTML report, timeline, trace (if `-with-*` flags used) |
-| `logs/run_pipeline_*.log` | Orchestration log from `run_pipeline.sh` |
-| `hpc_storage/logs/pipeline/` | Long-term pipeline logs |
-| `hpc_storage/logs/scheduler/` | SLURM stdout/stderr |
+| `.nextflow.log` | Nextflow engine log (launch directory) |
+| `work/<hash>/.command.{log,err,run}` | Per-process stdout, stderr, exact script |
+| `<outdir>/reports/` | Nextflow report/timeline/trace (when `-with-*` flags are used) |
+| `logs/run_pipeline_*.log` | `run_pipeline.sh` orchestration log |
+| `hpc_storage/logs/pipeline/`, `hpc_storage/logs/scheduler/` | Long-term pipeline and SLURM logs |
 
-**Inspect a failed Nextflow process:**
 ```bash
-# Find work hash in the log
-grep "FAILED\|Error\|Caused by" .nextflow.log | tail -20
+grep -n "FAILED\|Error\|Caused by" .nextflow.log | tail -20   # find the failed task hash
+cat work/<ab>/<hash>/.command.err                              # inspect it
+nextflow run ms_pipeline/main.nf -profile docker -resume ...   # resume with the same params
 
-# Inspect process directory
-ls -la work/<ab>/<cdefghij.../
-cat work/<ab>/<hash>/.command.err
-cat work/<ab>/<hash>/.command.log
-
-# Re-run just the failed step
-nextflow run ms_pipeline/main.nf -profile docker -resume [same params]
+uv run --locked python -m pytest tests/test_phase4.py -v --tb=long   # verbose Python test output
 ```
 
-**Inspect Python script failures:**
-```bash
-# Run with verbose output
-python -m pytest tests/ -v --tb=long
-
-# Check a specific test
-python -m pytest tests/test_phase4.py::test_ms_matrix_shape -v --tb=short
-```
+The Python CLIs (`clean_to_timeseries.py`, `db_write.py`, `ingest_study.py`, and
+`apps.api.contracts.legacy`) print `error: <message>` and exit with status 2 on
+contract, input or existing-output errors.
 
 ---
 
-## 12. Provenance and manifests
+## 12. Cleanup policy
 
-Every versioned analysis directory must contain:
+| Target | Tool | Safety |
+|--------|------|--------|
+| `processing/job_runs/` older than N days | `cleanup_processing.py --days N` | Dry-run by default; `PROTECTED` sentinel respected |
+| `processing/scratch/`, `processing/staging/` | `cleanup_scratch.sh` | Dry-run by default; `PROTECTED` sentinel respected |
+| Nextflow `work/` cache | `rm -rf work/` | Only after results are published and verified |
 
-| File | Content |
-|------|---------|
-| `provenance.yaml` | Pipeline version, run date, input file hashes, operator |
-| `run_manifest.json` | All output files with SHA-256 hashes |
-| `checksums.sha256` | sha256sum-format file for standard verification |
-| `config_used.yaml` | Copy of all parameter values used for the run |
-
-Generate and verify after every run:
 ```bash
-# Generate
-python hpc_storage/scripts/generate_manifest.py --analysis-dir "${RESULTS_DIR}"
-
-# Verify
-sha256sum --check "${RESULTS_DIR}/checksums.sha256"
-
-# Collect all provenance for a project
-python hpc_storage/scripts/collect_provenance.py \
-    --project-dir "${RESULTS_DIR%/*/*/*/*}" \
-    --output      "${RESULTS_DIR%/*/*/*/*}/project_index.json"
+uv run --locked python hpc_storage/scripts/cleanup_processing.py --processing-dir hpc_storage/processing --days 14           # dry run
+uv run --locked python hpc_storage/scripts/cleanup_processing.py --processing-dir hpc_storage/processing --days 14 --force   # execute
+bash hpc_storage/scripts/cleanup_scratch.sh --processing-dir hpc_storage/processing                                          # dry run
+bash hpc_storage/scripts/cleanup_scratch.sh --processing-dir hpc_storage/processing --force                                  # execute
 ```
 
-Dataset registration:
-```bash
-python hpc_storage/scripts/register_dataset.py \
-    --dataset-id  DATASET001 \
-    --project-id  PXD028735 \
-    --sample-id   HeLa_T0_rep1 \
-    --condition   T0 \
-    --replicate   1 \
-    --raw-file    "${RAW_DIR}/20240315_HeLa_T0_rep1.raw" \
-    --base-dir    hpc_storage
-```
+Never delete `raw_archive/`, `results/` or `metadata/`.
 
 ---
 
-## 13. Cleanup policy
+## 13. Common workflows
 
-| Target | Script | Safety |
-|--------|--------|--------|
-| `processing/job_runs/` jobs older than N days | `cleanup_processing.py --days N` | Dry-run default; `PROTECTED` sentinel respected |
-| `processing/scratch/` and `processing/staging/` | `cleanup_scratch.sh` | Dry-run default; `PROTECTED` sentinel respected |
-| Nextflow `work/` cache | `rm -rf work/` | Only after confirming results are published |
+**Validate the setup**
 
 ```bash
-# Dry-run cleanup of processing dir (list what would be removed)
-python hpc_storage/scripts/cleanup_processing.py \
-    --processing-dir hpc_storage/processing --days 14
-
-# Execute cleanup
-python hpc_storage/scripts/cleanup_processing.py \
-    --processing-dir hpc_storage/processing --days 14 --force
-
-# Dry-run scratch purge
-bash hpc_storage/scripts/cleanup_scratch.sh \
-    --processing-dir hpc_storage/processing
-
-# Execute scratch purge
-bash hpc_storage/scripts/cleanup_scratch.sh \
-    --processing-dir hpc_storage/processing --force
-```
-
-**Never delete:**
-- `raw_archive/` — immutable input data
-- `results/` — curated outputs
-- `metadata/` — dataset and analysis registries
-
----
-
-## 14. Common workflows
-
-### Validate setup
-```bash
-python -m pytest tests/ -v
+uv run --locked python -m pytest tests/ -q
 bash run_pipeline.sh --study-id TEST001 --layer protein --dry-run
-nextflow config ms_pipeline/main.nf -profile docker,test
+nextflow config ms_pipeline/main.nf -profile docker
 ```
 
-### Run a toy test
+**Stage and run one dataset**
+
 ```bash
-cd ms_pipeline && nextflow run main.nf -profile docker,test && cd ..
-nf-test test ms_pipeline/tests/ --profile docker,test
-```
+uv run --locked python hpc_storage/scripts/create_project_structure.py \
+    --project PXD028735 --dataset DATASET001 --analysis ANALYSIS001 --version v1.0.0 --base-dir hpc_storage
+uv run --locked python data/ms/fetch_sample.py --project-accession PXD028735
+uv run --locked python data/rna/fetch_sample.py
 
-### Stage one dataset
-```bash
-# 1. Create directory structure
-python hpc_storage/scripts/create_project_structure.py \
-    --project PXD028735 --dataset DATASET001 \
-    --analysis ANALYSIS001 --version v1.0.0 \
-    --base-dir hpc_storage
-
-# 2. Register each sample
-python hpc_storage/scripts/register_dataset.py \
-    --dataset-id DATASET001 --project-id PXD028735 \
-    --sample-id HeLa_T0_rep1 --condition T0 --replicate 1 \
-    --raw-file hpc_storage/raw_archive/PXD028735/DATASET001/file.raw \
-    --base-dir hpc_storage
-
-# 3. Fetch raw data
-python data/ms/fetch_sample.py --project-accession PXD028735
-python data/rna/fetch_sample.py
-python data/idmap/build_idmap.py
-```
-
-### Run one dataset analysis
-```bash
 # --ms-enrichment none asserts the MS input is an unenriched (global-proteome) acquisition
 bash run_pipeline.sh \
     --study-id PXD028735 \
-    --layer    protein \
+    --layer protein \
     --execution-mode real \
     --ms-time-unit minutes \
     --organism "Homo sapiens" \
     --ms-enrichment none
 ```
 
-### Validate outputs
-```bash
-python hpc_storage/scripts/generate_manifest.py \
-    --analysis-dir hpc_storage/results/PXD028735/DATASET001/ANALYSIS001/v1.0.0
-sha256sum --check \
-    hpc_storage/results/PXD028735/DATASET001/ANALYSIS001/v1.0.0/checksums.sha256
-python hpc_storage/scripts/validate_results_tree.py \
-    --results-root hpc_storage/results/PXD028735/DATASET001/ANALYSIS001/v1.0.0
-```
+**Rerun with a new pipeline version**: create a new version directory, then point
+`--outdir` at it. Never write into an existing version.
 
-### Rerun with a new pipeline version
 ```bash
-# Create new versioned directory
-python hpc_storage/scripts/create_project_structure.py \
-    --project PXD028735 --dataset DATASET001 \
-    --analysis ANALYSIS001 --version v1.1.0 \
-    --base-dir hpc_storage
-
-# Re-run pipeline pointing to new outdir
-nextflow run ms_pipeline/main.nf \
-    -profile docker \
-    --raw_dir    hpc_storage/raw_archive/PXD028735/DATASET001 \
-    --fasta      hpc_storage/references/human_uniprot_2024.fasta \
+uv run --locked python hpc_storage/scripts/create_project_structure.py \
+    --project PXD028735 --dataset DATASET001 --analysis ANALYSIS001 --version v1.1.0 --base-dir hpc_storage
+nextflow run ms_pipeline/main.nf -profile docker \
+    --raw_dir hpc_storage/raw_archive/PXD028735/DATASET001 \
+    --fasta hpc_storage/references/human_uniprot_2024.fasta \
     --annotation hpc_storage/configs/PXD028735/DATASET001/annotation.csv \
-    --contrasts  hpc_storage/configs/PXD028735/DATASET001/contrasts.csv \
-    --outdir     hpc_storage/results/PXD028735/DATASET001/ANALYSIS001/v1.1.0
+    --contrasts hpc_storage/configs/PXD028735/DATASET001/contrasts.csv \
+    --outdir hpc_storage/results/PXD028735/DATASET001/ANALYSIS001/v1.1.0
 ```
 
-### Clean temporary processing files safely
-```bash
-# Step 1: Verify results are published
-python hpc_storage/scripts/validate_results_tree.py \
-    --results-root hpc_storage/results/PXD028735/DATASET001/ANALYSIS001/v1.0.0
-
-# Step 2: Dry-run cleanup
-python hpc_storage/scripts/cleanup_processing.py \
-    --processing-dir hpc_storage/processing --days 7
-
-# Step 3: Execute cleanup (only after confirming dry-run output)
-python hpc_storage/scripts/cleanup_processing.py \
-    --processing-dir hpc_storage/processing --days 7 --force
-
-# Step 4: Clean Nextflow work/ cache (only if results are confirmed correct)
-rm -rf work/
-```
+**Clean up after a verified run**: validate the results tree, dry-run
+`cleanup_processing.py`, re-run it with `--force`, and only then remove `work/`
+([§12](#12-cleanup-policy)).
 
 ---
 
-## 15. Troubleshooting
+## 14. Troubleshooting
 
-### Nextflow: "No .raw files found in directory"
-```
-Error executing process 'MSCONVERT'
-No .raw files found in directory: ...
-```
-Check that `--raw_dir` points to a directory containing `.raw` files:
-```bash
-ls "${RAW_DIR}"/*.raw
-```
-
-### Nextflow: process fails with OOM
-Increase memory in `ms_pipeline/conf/base.config` or pass:
-```bash
-nextflow run ms_pipeline/main.nf ... --max_memory 64.GB
-```
-
-### RNA-seq QC validation fails
-```
-ERROR: sample X failed mapping rate check (got 45 %)
-```
-Inspect MultiQC stats and confirm the samplesheet FASTQ paths are correct:
-```bash
-cat results/rna/rnaseq_qc_pass.json
-cat data/rna/samplesheet.csv
-```
-
-### `validate_results_tree.py` exits non-zero
-The results directory is missing mandatory files. Run `generate_manifest.py`
-and ensure the pipeline completed without errors:
-```bash
-python hpc_storage/scripts/generate_manifest.py \
-    --analysis-dir "${RESULTS_DIR}"
-python hpc_storage/scripts/validate_results_tree.py \
-    --results-root "${RESULTS_DIR}"
-```
-
-### pytest failures
-```bash
-python -m pytest tests/ -v --tb=long 2>&1 | head -80
-```
-Check that all dependencies are installed:
-```bash
-pip install -r requirements.txt
-python -m pip check
-```
-
-### Docker not available
-If Docker is not installed, build a Singularity/Apptainer image or use conda:
-```bash
-# Enable conda profile (requires adding conda profile to nextflow.config)
-nextflow run ms_pipeline/main.nf -profile conda ...
-```
-
-### `run_pipeline.sh` fails at Phase N
-Use `--skip-phases` to bypass already-completed phases:
-```bash
-bash run_pipeline.sh --study-id PXD028735 --layer protein --execution-mode real --ms-time-unit minutes --organism "Homo sapiens" --ms-enrichment none --skip-phases 1,2,3
-```
+| Symptom | Cause and fix |
+|---------|---------------|
+| `run_pipeline.sh` exits 2 with "--layer phospho is blocked" | Intended: there is no validated site-level route. Use `--layer protein`; site-level data comes only from the unvalidated MSstatsPTM route ([§6.2](#62-phase-2--ms-pipeline-nextflow)) |
+| `run_pipeline.sh` stops: `--ms-time-unit` / `--organism` / `--ms-enrichment` required | Real mode needs all three; for a test, omit `--execution-mode real` (synthetic default) |
+| `error: … measured contrast at baseline timepoint` / `contrast compares different conditions` / `mixed time units` | Fix the contrast labels or pass `--time-unit`; the ETL never guesses (see [§6.4](#64-phase-4--etl-to-layer-bundles)) |
+| `error: … ms_dir is no longer supported` | Use `--protein-dir`; convert old studies with the legacy converter ([§8](#8-migrating-legacy-msrna-studies)) |
+| `FileExistsError` / "refusing to overwrite" from `ingest_study.py` or `db_write.py` | Outputs are never overwritten; choose a new `--outdir` or study ID |
+| Real-mode `ContractError` mentioning `SYNTHETIC`, `enriched`, `time_unit` or `Ensembl` | Supply the real `--source-dataset`, `--sample-enrichment none` (global run only), a time unit, or Ensembl RNA IDs |
+| `msstats_compare.R` / `msstatsptm_compare.R` stops on contrasts | `Name` must be `<num time>_vs_<den time>` matching `Numerator`/`Denominator` |
+| Nextflow: "No .raw files found in directory" | `--raw_dir` must contain `.raw` files (`ls "$RAW_DIR"/*.raw`) |
+| Nextflow stub run fails to stage inputs | Pass absolute paths (see [§10](#10-testing-and-verification)) |
+| Nextflow task runs out of memory | Raise the process memory in a custom config, e.g. `process { withName: MAXQUANT { memory = '64 GB' } }`, passed with `-c custom.config` |
+| Docker unavailable | Only `docker`, `test` and `integration_test` profiles exist; add an Apptainer/Singularity profile to `ms_pipeline/nextflow.config` for real runs. Tests need no containers |
+| SLURM cluster | Add a profile with `process.executor = 'slurm'` (queue, memory, cpus, time) to `ms_pipeline/nextflow.config` and run with `-profile docker,slurm` |
+| RNA-seq QC validation fails | Inspect `results/rna/rnaseq_qc_pass.json` and the samplesheet FASTQ paths |
+| `validate_results_tree.py` exits non-zero | Run `generate_manifest.py` first and check that the pipeline completed |
 
 ---
 
-## Further reading
+## 15. Further reading
 
-- [`hpc_storage/README.md`](hpc_storage/README.md) — HPC storage framework
-- [`hpc_storage/scripts/README.md`](hpc_storage/scripts/README.md) — All utility scripts
-- [`ms_pipeline/README.md`](ms_pipeline/README.md) — Mass spec pipeline
-- [`rna_pipeline/README.md`](rna_pipeline/README.md) — RNA-seq pipeline
-- [`hpc_storage/docs/naming_conventions.md`](hpc_storage/docs/naming_conventions.md) — ID naming rules
-- [`hpc_storage/docs/SOP_hpc_usage.md`](hpc_storage/docs/SOP_hpc_usage.md) — HPC SOP
-- [`ChronosForge_Curation_Reference.md`](ChronosForge_Curation_Reference.md) — Curation reference
+- [`docs/architecture/three-layer-contract.md`](docs/architecture/three-layer-contract.md): three-layer contract and scientific rules
+- [`docs/superpowers/specs/2026-11-21-three-layer-migration-design.md`](docs/superpowers/specs/2026-11-21-three-layer-migration-design.md): approved migration design
+- [`ms_pipeline/README.md`](ms_pipeline/README.md): MS pipeline parameters and outputs
+- [`rna_pipeline/README.md`](rna_pipeline/README.md): RNA-seq wrappers
+- [`hpc_storage/README.md`](hpc_storage/README.md), [`hpc_storage/scripts/README.md`](hpc_storage/scripts/README.md): HPC framework and scripts
+- [`hpc_storage/docs/naming_conventions.md`](hpc_storage/docs/naming_conventions.md), [`hpc_storage/docs/SOP_hpc_usage.md`](hpc_storage/docs/SOP_hpc_usage.md), [`hpc_storage/docs/release_finalization.md`](hpc_storage/docs/release_finalization.md)
+- [`ChronosForge_Curation_Reference.md`](ChronosForge_Curation_Reference.md): curation reference
