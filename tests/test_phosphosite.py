@@ -58,3 +58,14 @@ def test_rejections(src, reason):
     assert isinstance(r, SiteRejection)
     assert reason in r.reason
     assert r.source_site_id == src
+
+
+def test_same_position_different_residue_rejected():
+    r = parse_site_key("Q04206_S15_T15")
+    assert isinstance(r, SiteRejection)
+    assert "duplicate position" in r.reason
+
+
+@pytest.mark.parametrize("src", ["Q04206_S15\n", "Q04206_S١٥", "Q04206\n_S15"])
+def test_trailing_newline_and_non_ascii_digits_rejected(src):
+    assert isinstance(parse_site_key(src), SiteRejection)

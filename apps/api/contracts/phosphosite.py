@@ -14,9 +14,9 @@ from dataclasses import dataclass
 # Official UniProt accession regex, with optional isoform suffix.
 UNIPROT_ACCESSION_RE = re.compile(
     r"(?:[OPQ][0-9][A-Z0-9]{3}[0-9]|[A-NR-Z][0-9]([A-Z][A-Z0-9]{2}[0-9]){1,2})"
-    r"(?:-(\d+))?"
+    r"(?:-([0-9]+))?"
 )
-_SITE_RE = re.compile(r"^([A-Z])(\d+)$")
+_SITE_RE = re.compile(r"([A-Z])([0-9]+)")
 _ALLOWED_RESIDUES = frozenset("STY")
 
 
@@ -63,7 +63,7 @@ def parse_site_key(source: str) -> SiteKey | SiteRejection:
 
     sites: list[tuple[int, str]] = []
     for tok in site_tokens:
-        sm = _SITE_RE.match(tok)
+        sm = _SITE_RE.fullmatch(tok)
         if sm is None:
             return reject(f"invalid site position token {tok!r}")
         residue, pos = sm.group(1), int(sm.group(2))
@@ -74,6 +74,8 @@ def parse_site_key(source: str) -> SiteKey | SiteRejection:
         sites.append((pos, residue))
     if len(set(sites)) != len(sites):
         return reject("duplicate site in identifier")
+    if len({p for p, _ in sites}) != len(sites):
+        return reject("duplicate position with different residues in identifier")
     sites.sort()
     return SiteKey(
         accession=accession,
