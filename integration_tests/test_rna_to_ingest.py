@@ -156,12 +156,12 @@ def test_rna_qc_etl_and_local_ingestion(tmp_path):
     ], env=env)
 
     study_dir = study_output / "TEST_RNA001" / "rna"
-    meta = json.loads((study_dir / "meta.json").read_text())
+    meta = json.loads((study_dir / "layer.json").read_text())
+    assert not (study_dir / "meta.json").exists()
 
-    assert meta["study_id"] == "TEST_RNA001"
-    assert meta["layer"] == "rna"
-    assert meta["features"] == 3
+    assert meta["layer_id"] == "rna"
     assert meta["timepoints"] == ["T0", "T6h"]
+    assert meta["execution_mode"] == "synthetic"
 
     pd.testing.assert_frame_equal(
         lfc,

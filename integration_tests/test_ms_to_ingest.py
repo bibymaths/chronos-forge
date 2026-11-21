@@ -114,12 +114,12 @@ def test_ms_to_etl_to_local_ingestion(tmp_path):
     ], env=env)
 
     study_dir = studies_dir / "TEST001" / "protein"
-    meta = json.loads((study_dir / "meta.json").read_text())
+    meta = json.loads((study_dir / "layer.json").read_text())
+    assert not (study_dir / "meta.json").exists()
 
-    assert meta["study_id"] == "TEST001"
-    assert meta["layer"] == "protein"
-    assert meta["features"] == 2
+    assert meta["layer_id"] == "protein"
     assert meta["timepoints"] == ["T0", "T60"]
+    assert meta["execution_mode"] == "synthetic"
 
     pd.testing.assert_frame_equal(
         lfc,
