@@ -110,7 +110,11 @@ def test_rna_qc_etl_and_local_ingestion(tmp_path):
         "--idmap", IDMAP,
         "--baseline", "T0",
         "--out_prefix", prefix,
+        "--time-unit", "hours",
     ])
+
+    layer = json.loads((clean_dir / "rna_layer.json").read_text())
+    assert layer["time_unit"] == "hours"
 
     lfc_path = clean_dir / "rna_logFC_matrix.csv"
     padj_path = clean_dir / "rna_padj_matrix.csv"
@@ -126,11 +130,11 @@ def test_rna_qc_etl_and_local_ingestion(tmp_path):
     assert (lfc["logFC_T0"] == 0).all()
     assert (padj["padj_T0"] == 1).all()
 
-    # Assert actual Ensembl -> UniProt ID mapping.
-    assert lfc.loc["P25963", "logFC_T6h"] == pytest.approx(1.25)
-    assert lfc.loc["O00221", "logFC_T6h"] == pytest.approx(-0.75)
+    # Ensembl IDs stay primary; UniProt is crosswalk metadata only.
+    assert lfc.loc["ENSG00000100906", "logFC_T6h"] == pytest.approx(1.25)
+    assert lfc.loc["ENSG00000109320", "logFC_T6h"] == pytest.approx(-0.75)
     assert lfc.loc["ENSG_TEST_UNMAPPED", "logFC_T6h"] == pytest.approx(0.5)
-    assert padj.loc["P25963", "padj_T6h"] == pytest.approx(0.01)
+    assert padj.loc["ENSG00000100906", "padj_T6h"] == pytest.approx(0.01)
 
     # Execute real local ingestion, with remote API disabled.
     env = os.environ.copy()
@@ -152,12 +156,12 @@ def test_rna_qc_etl_and_local_ingestion(tmp_path):
     ], env=env)
 
     study_dir = study_output / "TEST_RNA001" / "rna"
-    meta = json.loads((study_dir / "meta.json").read_text())
+    meta = json.loads((study_dir / "layer.json").read_text())
+    assert not (study_dir / "meta.json").exists()
 
-    assert meta["study_id"] == "TEST_RNA001"
-    assert meta["layer"] == "rna"
-    assert meta["features"] == 3
+    assert meta["layer_id"] == "rna"
     assert meta["timepoints"] == ["T0", "T6h"]
+    assert meta["execution_mode"] == "synthetic"
 
     pd.testing.assert_frame_equal(
         lfc,

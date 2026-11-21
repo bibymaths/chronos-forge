@@ -10,7 +10,9 @@ from pathlib import Path
 import pandas as pd
 import yaml
 
+from apps.api.contracts.bundle import LayerBundle, write_bundle
 from apps.api.scripts.ingest_study import prepare_study_dir
+from tests.contract_fixtures import good_layer
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -49,37 +51,27 @@ def test_hpc_release_lifecycle(tmp_path):
     assert (analysis / "exports").is_dir()
     assert (analysis / "tables").is_dir()
 
-    # 2. Construct synthetic, layer-specific matrices.
+    # 2. Construct synthetic, layer-specific bundles.
     source = tmp_path / "sources"
+    for layer, fid in [("protein", "P25963"), ("rna", "ENSG00000100906")]:
+        meta, lfc, padj, md = good_layer(layer)
+        lfc, padj, md = lfc.iloc[:1], padj.iloc[:1], md.iloc[:1].copy()
+        for frame in (lfc, padj, md):
+            frame.index = pd.Index([fid], name="feature_id")
+        md["source_id"] = fid
+        if layer == "protein":
+            md["protein_ids"] = fid
+        else:
+            md["ensembl_gene_id"] = fid
+            md["uniprot_crosswalk"] = "P25963"
+            md["crosswalk_status"] = "unique"
+        write_bundle(LayerBundle(meta, lfc, padj, md), source / layer / layer)
 
-    for layer, features, tp in [
-        ("ms", ["P25963", "TEST_PROTEIN_2"], "T60"),
-        ("rna", ["P25963", "O00221"], "T6h"),
-    ]:
-        folder = source / layer
-        folder.mkdir(parents=True)
-
-        idx = pd.Index(features, name="feature_id")
-
-        pd.DataFrame({
-            "logFC_T0": [0.0, 0.0],
-            f"logFC_{tp}": [1.0, -0.5],
-        }, index=idx).to_csv(
-            folder / f"{layer}_logFC_matrix.csv"
-        )
-
-        pd.DataFrame({
-            "padj_T0": [1.0, 1.0],
-            f"padj_{tp}": [0.01, 0.2],
-        }, index=idx).to_csv(
-            folder / f"{layer}_padj_matrix.csv"
-        )
-
-    # 3. Publish through the existing study assembler.
+    # 3. Publish through the study assembler.
     study = prepare_study_dir(
         study_id="TEST_COMBINED001",
         outdir=analysis / "exports" / "studies",
-        ms_dir=source / "ms",
+        protein_dir=source / "protein",
         rna_dir=source / "rna",
     )
 
@@ -90,10 +82,10 @@ def test_hpc_release_lifecycle(tmp_path):
         index_col="feature_id",
     )
 
-    assert combined.shape == (4, 4)
+    assert combined.shape == (2, 4)
     assert combined.index.is_unique
-    assert "ms:P25963" in combined.index
-    assert "rna:P25963" in combined.index
+    assert "protein:P25963" in combined.index
+    assert "rna:ENSG00000100906" in combined.index
 
     # 4. Record accurate provenance and configuration.
     git_sha = run("git", "rev-parse", "HEAD").stdout.strip()
@@ -163,6 +155,8 @@ def test_hpc_release_lifecycle(tmp_path):
     assert "provenance.yaml" in paths
     assert "config_used.yaml" in paths
     assert any(p.endswith("combined/logFC_matrix.csv") for p in paths)
+    assert any(p.endswith("protein/layer.json") for p in paths)
+    assert any(p.endswith("protein/feature_metadata.tsv") for p in paths)
 
     # Independently verify manifest hashes and file sizes.
     for entry in entries:
@@ -208,14 +202,23 @@ def test_hpc_release_lifecycle(tmp_path):
     assert len(records) == 1
     assert records[0]["git_commit"] == git_sha
 
-    # 8. Negative test: corrupted data must fail SHA-256 verification.
-    target = study / "ms" / "logFC_matrix.csv"
-    target.write_bytes(target.read_bytes() + b"\nCORRUPTED\n")
+    # 8. Negative tests: corrupted data must fail SHA-256 verification.
+    def corrupted_check():
+        return run("sha256sum", "--check", "checksums.sha256", cwd=analysis, check=False)
 
-    corrupted = run(
-        "sha256sum", "--check", "checksums.sha256",
-        cwd=analysis,
-        check=False,
-    )
-    assert corrupted.returncode != 0
-    assert "FAILED" in corrupted.stdout
+    target = study / "protein" / "layer.json"
+    original = target.read_bytes()
+    target.write_bytes(original + b"\nCORRUPTED\n")
+    result = corrupted_check()
+    assert result.returncode != 0
+    assert "FAILED" in result.stdout
+    target.write_bytes(original)
+    assert corrupted_check().returncode == 0
+
+    target = study / "rna" / "feature_metadata.tsv"
+    original = target.read_bytes()
+    target.write_bytes(original + b"\nCORRUPTED\n")
+    result = corrupted_check()
+    assert result.returncode != 0
+    assert "FAILED" in result.stdout
+    target.write_bytes(original)

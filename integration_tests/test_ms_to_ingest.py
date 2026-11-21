@@ -85,6 +85,11 @@ def test_ms_to_etl_to_local_ingestion(tmp_path):
     assert (lfc["logFC_T0"] == 0.0).all()
     assert (padj["padj_T0"] == 1.0).all()
 
+    layer_json = json.loads((clean_dir / "ms_protein_layer.json").read_text())
+    assert layer_json["layer_id"] == "protein"
+    assert layer_json["timepoints"] == ["T0", "T60"]
+    assert layer_json["execution_mode"] == "synthetic"
+
     assert lfc.loc["TEST_PROTEIN_1", "logFC_T60"] == pytest.approx(1.0)
     assert lfc.loc["TEST_PROTEIN_2", "logFC_T60"] == pytest.approx(-0.4)
     assert padj.loc["TEST_PROTEIN_1", "padj_T60"] == pytest.approx(0.01)
@@ -109,12 +114,12 @@ def test_ms_to_etl_to_local_ingestion(tmp_path):
     ], env=env)
 
     study_dir = studies_dir / "TEST001" / "protein"
-    meta = json.loads((study_dir / "meta.json").read_text())
+    meta = json.loads((study_dir / "layer.json").read_text())
+    assert not (study_dir / "meta.json").exists()
 
-    assert meta["study_id"] == "TEST001"
-    assert meta["layer"] == "protein"
-    assert meta["features"] == 2
+    assert meta["layer_id"] == "protein"
     assert meta["timepoints"] == ["T0", "T60"]
+    assert meta["execution_mode"] == "synthetic"
 
     pd.testing.assert_frame_equal(
         lfc,

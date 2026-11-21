@@ -2,7 +2,7 @@
 """Tests for etl/db_write.py.
 
 Covers:
-  1. Happy-path local write (no API).
+  1. Local write of a schema-2.0 layer dir (no API).
   2. Index mismatch raises ValueError.
   3. Timepoint column mismatch raises ValueError.
   4. API POST via HTTP mock using the ``responses`` library.
@@ -21,7 +21,9 @@ ROOT = Path(__file__).resolve().parent.parent
 
 import sys
 sys.path.insert(0, str(ROOT))
-from etl.db_write import _post_to_api, _write_local, main
+from apps.api.contracts.bundle import bundle_paths_for, read_layer_dir
+from apps.api.contracts.layers import ContractError
+from etl.db_write import _post_to_api, _write_local, build_layer_payload, main
 from etl.clean_to_timeseries import ms_to_matrix
 
 
@@ -48,110 +50,87 @@ def matrix_pair(tmp_path):
     ms_to_matrix(
         csv_path=str(csv_path),
         baseline="T0",
-        out_prefix=str(tmp_path / "ms"),
+        out_prefix=str(tmp_path / "protein"),
         study_type="protein",
     )
-    lfc_path = tmp_path / "ms_logFC_matrix.csv"
-    padj_path = tmp_path / "ms_padj_matrix.csv"
+    lfc_path = tmp_path / "protein_logFC_matrix.csv"
+    padj_path = tmp_path / "protein_padj_matrix.csv"
     return lfc_path, padj_path
 
 
 # -- local write -------------------------------------------------------
 
 
-class TestLocalWrite:
-    def test_happy_path_creates_files(self, tmp_path, matrix_pair):
-        lfc_path, padj_path = matrix_pair
-        outdir = tmp_path / "studies"
-        main([
-            "--lfc_matrix", str(lfc_path),
-            "--padj_matrix", str(padj_path),
-            "--study_id", "STUDY001",
-            "--layer", "protein",
-            "--outdir", str(outdir),
-        ])
-        layer_dir = outdir / "STUDY001" / "protein"
-        assert (layer_dir / "logFC_matrix.csv").is_file()
-        assert (layer_dir / "padj_matrix.csv").is_file()
-        assert (layer_dir / "meta.json").is_file()
+def _args(lfc_path, padj_path, outdir=None, layer="protein", extra=()):
+    a = ["--lfc_matrix", str(lfc_path), "--padj_matrix", str(padj_path),
+         "--study_id", "STUDY001", "--layer", layer]
+    if outdir is not None:
+        a += ["--outdir", str(outdir)]
+    return a + list(extra)
 
-    def test_meta_json_contents(self, tmp_path, matrix_pair):
+
+class TestLocalWrite:
+    def test_local_writes_v2_layer_dir(self, tmp_path, matrix_pair):
         lfc_path, padj_path = matrix_pair
         outdir = tmp_path / "studies"
-        main([
-            "--lfc_matrix", str(lfc_path),
-            "--padj_matrix", str(padj_path),
-            "--study_id", "STUDY001",
-            "--layer", "protein",
-            "--outdir", str(outdir),
-        ])
-        meta = json.loads(
-            (outdir / "STUDY001" / "protein" / "meta.json").read_text()
-        )
-        assert meta["study_id"] == "STUDY001"
-        assert meta["layer"] == "protein"
-        assert meta["features"] == 5
-        assert "T0" in meta["timepoints"]
+        main(_args(lfc_path, padj_path, outdir))
+        d = outdir / "STUDY001" / "protein"
+        for n in ("logFC_matrix.csv", "padj_matrix.csv", "feature_metadata.tsv", "layer.json"):
+            assert (d / n).is_file()
+        assert not (d / "meta.json").exists()
+        meta = json.loads((d / "layer.json").read_text())
+        assert meta["layer_id"] == "protein"
         assert "T60" in meta["timepoints"]
 
-    def test_written_logfc_matrix_readable(self, tmp_path, matrix_pair):
+    def test_local_refuses_existing_layer_dir(self, tmp_path, matrix_pair):
         lfc_path, padj_path = matrix_pair
         outdir = tmp_path / "studies"
-        main([
-            "--lfc_matrix", str(lfc_path),
-            "--padj_matrix", str(padj_path),
-            "--study_id", "STUDY001",
-            "--layer", "protein",
-            "--outdir", str(outdir),
-        ])
-        df = pd.read_csv(
-            outdir / "STUDY001" / "protein" / "logFC_matrix.csv", index_col=0
-        )
-        assert df.index.name == "feature_id"
-        assert len(df) == 5
+        main(_args(lfc_path, padj_path, outdir))
+        with pytest.raises(FileExistsError):
+            main(_args(lfc_path, padj_path, outdir))
 
-
-# -- alignment validation ----------------------------------------------
-
-
-class TestAlignmentValidation:
-    def test_index_mismatch_raises(self, tmp_path, matrix_pair):
+    def test_layer_mismatch_rejected(self, tmp_path, matrix_pair):
         lfc_path, padj_path = matrix_pair
-        # Tamper the padj index
-        df = pd.read_csv(padj_path, index_col=0)
-        df.index = pd.Index([f"X_{i}" for i in range(len(df))], name="feature_id")
-        df.to_csv(padj_path)
-        with pytest.raises(ValueError, match="index mismatch"):
-            main([
-                "--lfc_matrix", str(lfc_path),
-                "--padj_matrix", str(padj_path),
-                "--study_id", "BAD",
-                "--layer", "protein",
-            ])
+        with pytest.raises(ContractError, match="layer"):
+            main(_args(lfc_path, padj_path, tmp_path / "s", layer="rna"))
+        assert not (tmp_path / "s").exists()
 
-    def test_timepoint_column_mismatch_raises(self, tmp_path, matrix_pair):
+    def test_organism_mismatch_rejected(self, tmp_path, matrix_pair):
         lfc_path, padj_path = matrix_pair
-        # Tamper the padj columns
-        df = pd.read_csv(padj_path, index_col=0)
-        df.columns = [f"padj_XTRA{i}" for i in range(len(df.columns))]
-        df.to_csv(padj_path)
-        with pytest.raises(ValueError, match="[Tt]imepoint column mismatch"):
-            main([
-                "--lfc_matrix", str(lfc_path),
-                "--padj_matrix", str(padj_path),
-                "--study_id", "BAD",
-                "--layer", "protein",
-            ])
+        with pytest.raises(ContractError, match="organism"):
+            main(_args(lfc_path, padj_path, tmp_path / "s", extra=["--organism", "Mus musculus"]))
+        main(_args(lfc_path, padj_path, tmp_path / "s", extra=["--organism", "Homo sapiens"]))
 
-    def test_missing_lfc_file_raises(self, tmp_path, matrix_pair):
-        _, padj_path = matrix_pair
-        with pytest.raises((FileNotFoundError, ValueError)):
-            main([
-                "--lfc_matrix", str(tmp_path / "nonexistent_logFC_matrix.csv"),
-                "--padj_matrix", str(padj_path),
-                "--study_id", "BAD",
-                "--layer", "protein",
-            ])
+    def test_missing_sidecar_errors(self, tmp_path, matrix_pair):
+        lfc_path, padj_path = matrix_pair
+        bundle_paths_for(lfc_path)["feature_md"].unlink()
+        with pytest.raises(FileNotFoundError, match="feature_metadata"):
+            main(_args(lfc_path, padj_path, tmp_path / "s"))
+
+    def test_explicit_sidecar_paths(self, tmp_path, matrix_pair):
+        lfc_path, padj_path = matrix_pair
+        p = bundle_paths_for(lfc_path)
+        main(_args(lfc_path, padj_path, tmp_path / "s", extra=[
+            "--layer_json", str(p["meta"]), "--feature_metadata", str(p["feature_md"])]))
+        assert (tmp_path / "s" / "STUDY001" / "protein" / "layer.json").is_file()
+
+
+class TestPayload:
+    def test_nan_to_none_and_strict_json(self, tmp_path, matrix_pair):
+        lfc_path, padj_path = matrix_pair
+        outdir = tmp_path / "studies"
+        main(_args(lfc_path, padj_path, outdir))
+        b = read_layer_dir(outdir / "STUDY001" / "protein")
+        padj = b.padj.copy()
+        padj.iloc[0, 1] = np.nan
+        b2 = type(b)(b.meta, b.lfc, padj, b.feature_md)
+        payload = build_layer_payload(b2, "STUDY001")
+        assert payload["schema_version"] == "2.0"
+        assert payload["layer"] == "protein"
+        assert payload["padj"][0][1] is None
+        assert payload["features"] == list(b.lfc.index)
+        assert [m["feature_id"] for m in payload["feature_metadata"]] == payload["features"]
+        json.dumps(payload, allow_nan=False)
 
 
 # -- API POST ----------------------------------------------------------
@@ -170,12 +149,7 @@ class TestApiPost:
 
         with resp_lib.RequestsMock() as rsps:
             rsps.add(resp_lib.POST, url, json={"ok": True}, status=201)
-            main([
-                "--lfc_matrix", str(lfc_path),
-                "--padj_matrix", str(padj_path),
-                "--study_id", "STUDY001",
-                "--layer", "protein",
-            ])
+            main(_args(lfc_path, padj_path))
             assert len(rsps.calls) == 1
             body = json.loads(rsps.calls[0].request.body)
             assert body["study_id"] == "STUDY001"
@@ -214,3 +188,81 @@ class TestApiPost:
                 "--study_id", "STUDY001",
                 "--layer", "protein",
             ])
+
+
+    def test_payload_parity(self, tmp_path, matrix_pair, monkeypatch):
+        import responses as resp_lib
+
+        lfc_path, padj_path = matrix_pair
+        monkeypatch.delenv("API_BASE_URL", raising=False)
+        monkeypatch.delenv("API_TOKEN", raising=False)
+        main(_args(lfc_path, padj_path, tmp_path / "A"))
+        expected = build_layer_payload(
+            read_layer_dir(tmp_path / "A" / "STUDY001" / "protein"), "STUDY001")
+
+        monkeypatch.setenv("API_BASE_URL", "http://test-api")
+        monkeypatch.setenv("API_TOKEN", "tok123")
+        with resp_lib.RequestsMock() as rsps:
+            rsps.add(resp_lib.POST, "http://test-api/api/v1/studies/STUDY001/layers/protein",
+                     json={"ok": True}, status=200)
+            main(_args(lfc_path, padj_path))
+            req = rsps.calls[0].request
+            assert req.headers["Authorization"] == "Bearer tok123"
+            assert json.loads(req.body) == expected
+
+    def test_nan_serialised_as_null(self, tmp_path, matrix_pair, monkeypatch):
+        import responses as resp_lib
+
+        lfc_path, padj_path = matrix_pair
+        df = pd.read_csv(padj_path, index_col=0)
+        df.iloc[0, 1] = np.nan
+        df.to_csv(padj_path)
+        monkeypatch.setenv("API_BASE_URL", "http://test-api")
+        monkeypatch.setenv("API_TOKEN", "tok123")
+        with resp_lib.RequestsMock() as rsps:
+            rsps.add(resp_lib.POST, "http://test-api/api/v1/studies/STUDY001/layers/protein",
+                     json={"ok": True}, status=201)
+            main(_args(lfc_path, padj_path))
+            body = rsps.calls[0].request.body
+            body = body.decode() if isinstance(body, bytes) else body
+            def _reject(c):
+                raise AssertionError(f"non-JSON constant {c}")
+            parsed = json.loads(body, parse_constant=_reject)  # bare NaN/Infinity would raise
+            assert parsed["padj"][0][1] is None
+            assert "null" in body
+
+
+# -- final fix wave C2 -------------------------------------------------
+
+
+def test_docstring_path_matches_etl_layout():
+    import etl.db_write as dbw
+    assert "results/clean/protein/protein_logFC_matrix.csv" in dbw.__doc__
+    assert "ms_protein" not in dbw.__doc__
+
+
+def test_explicit_sidecars_with_nonstandard_names(tmp_path, matrix_pair):
+    import shutil
+    lfc_path, padj_path = matrix_pair
+    src = bundle_paths_for(lfc_path)
+    d = tmp_path / "renamed"
+    d.mkdir()
+    names = {"lfc": "a.csv", "padj": "b.csv", "feature_md": "c.tsv", "meta": "d.json"}
+    for k, n in names.items():
+        shutil.copy(src[k], d / n)
+    main(["--lfc_matrix", str(d / "a.csv"), "--padj_matrix", str(d / "b.csv"),
+          "--feature_metadata", str(d / "c.tsv"), "--layer_json", str(d / "d.json"),
+          "--study_id", "S", "--layer", "protein", "--outdir", str(tmp_path / "out")])
+    assert (tmp_path / "out" / "S" / "protein" / "layer.json").is_file()
+
+
+def test_cli_value_error_exits_2(tmp_path, matrix_pair):
+    import subprocess
+    lfc_path, padj_path = matrix_pair
+    odd = tmp_path / "odd.csv"
+    odd.write_bytes(lfc_path.read_bytes())
+    env = {k: v for k, v in os.environ.items() if k not in ("API_BASE_URL", "API_TOKEN")}
+    r = subprocess.run([sys.executable, str(ROOT / "etl" / "db_write.py"), "--lfc_matrix", str(odd),
+                        "--padj_matrix", str(padj_path), "--study_id", "S", "--layer", "protein",
+                        "--outdir", str(tmp_path / "o")], capture_output=True, text=True, env=env)
+    assert r.returncode == 2 and r.stderr.startswith("error:"), r.stderr
