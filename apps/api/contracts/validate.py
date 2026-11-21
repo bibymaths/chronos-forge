@@ -22,7 +22,7 @@ def require_valid(problems: list[str], context: str) -> None:
 
 
 def _is_placeholder(value: object) -> bool:
-    return isinstance(value, str) and (value == "NOT_ESTABLISHED" or value.startswith("REQUIRED_"))
+    return isinstance(value, str) and (value == "NOT_ESTABLISHED" or value.startswith(("REQUIRED_", "LEGACY_V1")))
 
 
 def validate_layer_meta(meta: LayerMeta) -> list[str]:

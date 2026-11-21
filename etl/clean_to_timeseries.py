@@ -17,6 +17,7 @@ import numpy as np  # noqa: E402
 import pandas as pd  # noqa: E402
 
 from apps.api.contracts.bundle import LayerBundle, sha256_file, write_bundle  # noqa: E402
+from apps.api.contracts.feature_md import protein_feature_md  # noqa: E402
 from apps.api.contracts.layers import FEATURE_MD_COLUMNS, new_layer_meta  # noqa: E402
 from apps.api.contracts.phosphosite import SiteRejection, parse_site_key  # noqa: E402
 from apps.api.contracts.timepoints import order_timepoints, parse_contrast_label, parse_time_value  # noqa: E402,F401
@@ -141,16 +142,7 @@ def ms_to_matrix(csv_path, idmap_path=None, baseline="T0", out_prefix=None, stud
     }).reset_index(drop=True)
     ids = list(dict.fromkeys(long["feature_id"]))
     base = Path(csv_path).name
-    md = pd.DataFrame({
-        "source_id": ids,
-        "id_namespace": "uniprot_or_protein_group",
-        "mapping_status": ["protein_group" if ";" in i else "unique" for i in ids],
-        "provenance": f"msstats:{base}",
-        "protein_ids": ids,
-        "is_protein_group": ["true" if ";" in i else "false" for i in ids],
-        "gene_names": "",
-    }, index=pd.Index(ids, name="feature_id"))
-    md = md[list(FEATURE_MD_COLUMNS["protein"][1:])]
+    md = protein_feature_md(ids, f"msstats:{base}")
     bundle = long_to_bundle(
         long, md, layer_id="protein", baseline=baseline, default_unit=time_unit,
         meta_kwargs=dict(
