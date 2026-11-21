@@ -17,7 +17,7 @@ import pandas as pd  # noqa: E402
 
 from apps.api.contracts.bundle import LayerBundle, sha256_file, write_bundle  # noqa: E402
 from apps.api.contracts.layers import FEATURE_MD_COLUMNS, new_layer_meta  # noqa: E402
-from apps.api.contracts.timepoints import order_timepoints, parse_time_value  # noqa: E402,F401
+from apps.api.contracts.timepoints import order_timepoints, parse_contrast_label, parse_time_value  # noqa: E402,F401
 from apps.api.contracts.validate import require_valid, validate_layer  # noqa: E402
 
 REQUIRED_MS_COLS  = {"ProteinName", "Label", "logFC", "adj.pvalue"}
@@ -63,7 +63,10 @@ def long_to_bundle(long: pd.DataFrame, feature_md: pd.DataFrame, *, layer_id: st
     tps, values, unit = order_timepoints(long["timepoint"].unique(), baseline, default_unit)
     labels: dict[str, str | None] = {baseline: None}
     for tp in tps[1:]:
-        labels[tp] = str(long.loc[long["timepoint"] == tp, "source_label"].iloc[0])
+        uniq = list(dict.fromkeys(long.loc[long["timepoint"] == tp, "source_label"].astype(str)))
+        if len(uniq) > 1:
+            raise ValueError(f"conflicting contrast labels for timepoint {tp}: {uniq}")
+        labels[tp] = uniq[0]
     ids = list(feature_md.index)
     lfc = long.pivot(index="feature_id", columns="timepoint", values="logFC").reindex(ids)
     padj = long.pivot(index="feature_id", columns="timepoint", values="padj").reindex(ids)
@@ -100,6 +103,11 @@ def ms_to_matrix(csv_path, idmap_path=None, baseline="T0", out_prefix=None, stud
         df = df[keep]  # drop failed models
     df = df.copy()
     df["timepoint"] = df["Label"].apply(lambda x: parse_timepoint(x, baseline))
+    for lab in dict.fromkeys(df["Label"].astype(str)):
+        _, den = parse_contrast_label(lab)
+        if den is not None and den != baseline:
+            raise ValueError(f"contrast reference {den!r} in Label {lab!r} does not match "
+                             f"baseline {baseline!r}")
     long = pd.DataFrame({
         "feature_id": df["ProteinName"].astype(str),
         "timepoint": df["timepoint"],
@@ -182,7 +190,7 @@ if __name__ == "__main__":
     p.add_argument("--idmap",    default=None)
     p.add_argument("--baseline", default="T0")
     p.add_argument("--out_prefix", required=True)
-    p.add_argument("--study_type", default="protein", choices=["protein", "phospho", "rna"],
+    p.add_argument("--study_type", default="protein", choices=["protein", "phospho"],
                    help="MS only; 'phospho' is rejected for protein-level MSstats output")
     p.add_argument("--organism", default="Homo sapiens")
     p.add_argument("--time-unit", dest="time_unit", default="unknown",

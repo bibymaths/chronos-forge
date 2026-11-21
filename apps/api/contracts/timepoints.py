@@ -44,3 +44,16 @@ def order_timepoints(
     unit = next(iter(explicit)) if explicit else default_unit
     ordered = sorted(others, key=lambda t: (parsed[t][0], t))
     return [baseline, *ordered], [0.0, *[parsed[t][0] for t in ordered]], unit
+
+
+def parse_contrast_label(label: str) -> tuple[str, str | None]:
+    """Split 'TNF_T60 vs TNF_T0' / 'T60_vs_T0' / 'T60-T0' into (numerator_tp, denominator_tp).
+
+    Uses the same separators and last-underscore-token rule as the legacy parse_timepoint.
+    The denominator is None when no separator is present.
+    """
+    for sep in [" vs ", "_vs_", "-"]:
+        if sep in label:
+            num, _, den = label.partition(sep)
+            return num.strip().split("_")[-1], den.strip().split("_")[-1]
+    return label.strip(), None

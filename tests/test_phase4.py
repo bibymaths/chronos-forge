@@ -264,3 +264,30 @@ def test_parse_time_value_bare_uses_default():
 def test_parse_time_value_rejects(bad):
     with pytest.raises(ValueError, match="timepoint"):
         parse_time_value(bad, "minutes")
+
+
+def test_conflicting_contrast_labels_rejected(tmp_path):
+    p = _write_ms(tmp_path, [_row("P1", "TNF_T60 vs TNF_T0"), _row("P2", "IL1_T60 vs IL1_T0")])
+    with pytest.raises(ValueError, match="conflicting contrast labels"):
+        ms_to_matrix(str(p))
+
+
+def test_contrast_reference_must_match_baseline(tmp_path):
+    p = _write_ms(tmp_path, [_row("P1", "T60_vs_T30")])
+    with pytest.raises(ValueError, match="contrast reference"):
+        ms_to_matrix(str(p), baseline="T0")
+
+
+@pytest.mark.parametrize("label", ["TNF_T60 vs TNF_T0", "T60_vs_T0"])
+def test_contrast_reference_accepted(tmp_path, label):
+    p = _write_ms(tmp_path, [_row("P1", label)])
+    assert "logFC_T60" in ms_to_matrix(str(p)).lfc.columns
+
+
+def test_order_timepoints_bare_with_explicit_unit():
+    from apps.api.contracts.timepoints import order_timepoints
+
+    with pytest.raises(ValueError, match="mixed time units"):
+        order_timepoints(["T0", "T60", "T6h"], "T0", "unknown")
+    assert order_timepoints(["T0", "T60", "T6h"], "T0", "hours") == (
+        ["T0", "T6h", "T60"], [0.0, 6.0, 60.0], "hours")
