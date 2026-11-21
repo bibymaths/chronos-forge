@@ -220,3 +220,12 @@ class TestMatrixValidation:
         p = tmp_path / "x_padj_matrix.csv"
         pd.DataFrame({"padj_T0": [np.nan, 0.5]}, index=pd.Index(["P1", "P2"], name="feature_id")).to_csv(p)
         assert len(validate_matrix(p)) == 2
+
+
+def test_study_root_has_umask_default_mode(tmp_path):
+    import os
+    d = _bundle_dir(tmp_path, "protein")
+    root = prepare_study_dir("S", tmp_path / "studies", protein_dir=d)
+    umask = os.umask(0)
+    os.umask(umask)
+    assert (root.stat().st_mode & 0o777) == (0o777 & ~umask)

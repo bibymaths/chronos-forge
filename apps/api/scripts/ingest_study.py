@@ -222,6 +222,9 @@ def prepare_study_dir(
         )
         if study_root.exists():
             raise FileExistsError(f"Study already exists, refusing to overwrite: {study_root}")
+        umask = os.umask(0)  # read the current umask without changing it
+        os.umask(umask)
+        os.chmod(tmp, 0o777 & ~umask)  # mkdtemp is 0700; restore umask-default mode
         os.rename(tmp, study_root)
     except BaseException:
         shutil.rmtree(tmp, ignore_errors=True)
