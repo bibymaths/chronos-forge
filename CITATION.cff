@@ -9,7 +9,8 @@ authors:
     orcid: "https://orcid.org/0009-0005-3179-7408"
 repository-code: "https://github.com/bibymaths/chronos-forge"
 license: MIT
-version: 0.2.0.dev0
+version: 0.2.0a1
+date-released: 2026-12-24
 keywords:
   - mass spectrometry
   - phosphoproteomics

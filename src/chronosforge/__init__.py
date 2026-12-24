@@ -14,7 +14,7 @@ from .raw import Raw
 from .study import Study, load_study
 from .table import Table
 
-__version__ = "0.2.0.dev0"
+__version__ = "0.2.0a1"
 __all__ = [
     "ChronosForgeError",
     "NotReadyError",

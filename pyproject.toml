@@ -1,6 +1,6 @@
 [project]
 name = "chronosforge"
-version = "0.2.0.dev0"
+version = "0.2.0a1"
 description = "Raw-data front end of the PhosKinTime ecosystem: runs public pipelines on raw MS and RNA-seq files, records what ran, and hands ptmcurve-readable files over"
 readme = "README.md"
 license = { file = "LICENSE" }
