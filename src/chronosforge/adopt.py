@@ -10,6 +10,7 @@ the protein layer.
 from __future__ import annotations
 
 import csv
+from collections import Counter
 from dataclasses import dataclass, field
 from pathlib import Path
 
@@ -30,6 +31,8 @@ class AdoptReport:
     design_samples: int
     table_samples: int
     table_samples_not_in_design: list[str] = field(default_factory=list)
+    design_kept: int = 0
+    design_excluded: dict[str, int] = field(default_factory=dict)
 
 
 def read_ptmcurve_design(path: Path) -> list[dict[str, str]]:
@@ -108,4 +111,14 @@ def check(a: Adopted, file: Path) -> AdoptReport:
         design_samples=len(design),
         table_samples=len(in_table),
         table_samples_not_in_design=[s for s in in_table if s not in set(design)],
+        design_kept=sum(1 for r in rows if not (r.get("exclude") or "").strip()),
+        design_excluded=dict(
+            sorted(
+                Counter(
+                    (r.get("exclude") or "").strip()
+                    for r in rows
+                    if (r.get("exclude") or "").strip()
+                ).items()
+            )
+        ),
     )

@@ -1,39 +1,123 @@
 """Downloads: nf-core/fetchngs 2.0.0 for SRA/ENA/GEO runs, pridepy for PRIDE files.
 
 fetchngs takes whole PRIDE projects only, so the raw files a design names are
-downloaded with pridepy's ``download-files-by-list``. pridepy checks an MD5
-only where PRIDE provides one; ChronosForge reads PRIDE's file list itself and
-says how many files have no checksum. Every downloaded file's SHA-256 is
-recorded.
+downloaded with pridepy's ``download-files-by-list --checksum-check``.
+
+PRIDE keeps one MD5 per file in a separate list (API v3
+``files/checksum/<accession>``, a TSV that pridepy also saves as
+``<accession>-checksum.tsv``); the ``checksum`` field of ``files/all`` can be
+empty even when that list has every MD5. After a download ChronosForge checks
+each file's MD5 against that list itself, fails the step on a mismatch, and
+names every file the list gives no MD5 for. Every downloaded file's SHA-256
+is recorded too.
 """
 
 from __future__ import annotations
 
-import json
+import csv
+import hashlib
+import io
 import urllib.error
 import urllib.request
 from pathlib import Path
 from typing import Any
 
 from ..design import Design
-from ..errors import Problem, StudyError
+from ..errors import Problem, StepError, StudyError
 from ..runner import Command
 from ..study import Study
 from .base import Plan, WriteFile
 from .nextflow import container_blocker, nextflow_run
 
-PRIDE_FILES_API = "https://www.ebi.ac.uk/pride/ws/archive/v3/projects/{acc}/files/all"
+PRIDE_CHECKSUM_API = "https://www.ebi.ac.uk/pride/ws/archive/v3/files/checksum/{acc}"
 
 
-def pride_checksums(accession: str, timeout: float = 60) -> dict[str, str] | None:
-    """File name -> checksum ('' when PRIDE has none). ``None`` if PRIDE cannot be reached."""
-    url = PRIDE_FILES_API.format(acc=accession)
+def parse_checksum_tsv(text: str) -> dict[str, str]:
+    """PRIDE's checksum list (File-Name, File-MD5Checksum, File-Size): name -> MD5 or ''."""
+    reader = csv.DictReader(io.StringIO(text), delimiter="\t")
+    cols = set(reader.fieldnames or ())
+    if not {"File-Name", "File-MD5Checksum"} <= cols:
+        raise ValueError(
+            f"not a PRIDE checksum list: columns {sorted(cols)}, "
+            "expected File-Name and File-MD5Checksum"
+        )
+    return {
+        r["File-Name"]: (r.get("File-MD5Checksum") or "").strip().lower()
+        for r in reader
+        if r.get("File-Name")
+    }
+
+
+def pride_checksums(
+    accession: str, local: Path | None = None, timeout: float = 60
+) -> dict[str, str] | None:
+    """File name -> MD5 from PRIDE's checksum list ('' when it has none).
+
+    Reads ``local`` (the copy pridepy saves) when it exists, else the API.
+    ``None`` if neither can be read.
+    """
+    if local is not None and local.is_file():
+        try:
+            return parse_checksum_tsv(local.read_text(encoding="utf-8"))
+        except ValueError:
+            pass
+    url = PRIDE_CHECKSUM_API.format(acc=accession)
     try:
         with urllib.request.urlopen(url, timeout=timeout) as resp:
-            data = json.load(resp)
-    except (urllib.error.URLError, TimeoutError, ValueError):
+            return parse_checksum_tsv(resp.read().decode("utf-8"))
+    except (urllib.error.URLError, TimeoutError, ValueError, UnicodeDecodeError):
         return None
-    return {f.get("fileName", ""): (f.get("checksum") or "") for f in data}
+
+
+def md5_file(path: Path) -> str:
+    h = hashlib.md5(usedforsecurity=False)
+    with path.open("rb") as fh:
+        for block in iter(lambda: fh.read(1 << 20), b""):
+            h.update(block)
+    return h.hexdigest()
+
+
+def verify_md5(files: dict[str, Path], sums: dict[str, str] | None) -> dict[str, Any]:
+    """Check each archive file name's local copy against PRIDE's MD5; count every file."""
+    missing = sorted(n for n, p in files.items() if not p.is_file())
+    present = {n: p for n, p in files.items() if p.is_file()}
+    if sums is None:
+        return {
+            "archive_checksums": "unknown: PRIDE's checksum list could not be read",
+            "md5_verified": [],
+            "md5_mismatch": [],
+            "files_without_archive_checksum": None,
+            "files_missing_after_download": missing,
+        }
+    verified, mismatch, without = [], [], []
+    for name, path in sorted(present.items()):
+        want = sums.get(name, "")
+        if not want:
+            without.append(name)
+        elif md5_file(path) == want:
+            verified.append(name)
+        else:
+            mismatch.append(name)
+    return {
+        "archive_checksums": (
+            f"{len(files) - len(without)} of {len(files)} files have a PRIDE MD5; "
+            f"{len(verified)} verified, {len(mismatch)} mismatched"
+        ),
+        "md5_verified": verified,
+        "md5_mismatch": mismatch,
+        "files_without_archive_checksum": without,
+        "files_missing_after_download": missing,
+    }
+
+
+def raise_on_mismatch(report: dict[str, Any]) -> dict[str, Any]:
+    if report["md5_mismatch"]:
+        raise StepError(
+            "MD5 differs from PRIDE's checksum list for "
+            + ", ".join(report["md5_mismatch"])
+            + "; delete those files and fetch again"
+        )
+    return report
 
 
 def pride_plan(study: Study, designs: dict[str, Design], outdir: Path) -> Plan | None:
@@ -85,19 +169,15 @@ def pride_plan(study: Study, designs: dict[str, Design], outdir: Path) -> Plan |
         )
 
     def after() -> dict[str, Any]:
-        sums = pride_checksums(acc)
-        missing = [f for f, p in wanted.items() if not p.exists()]
-        if sums is None:
-            provided = "unknown: PRIDE's file list could not be read"
-            none = None
-        else:
-            none = sorted(f for f in wanted if not sums.get(f))
-            provided = f"{len(wanted) - len(none)} of {len(wanted)} files have a PRIDE checksum"
-        return {
-            "archive_checksums": provided,
-            "files_without_archive_checksum": none,
-            "files_missing_after_download": missing,
-        }
+        local = next(
+            (
+                d / f"{acc}-checksum.tsv"
+                for d in {study.layers[n].raw_dir for n in ms}
+                if (d / f"{acc}-checksum.tsv").is_file()
+            ),
+            None,
+        )
+        return raise_on_mismatch(verify_md5(wanted, pride_checksums(acc, local=local)))
 
     return Plan(
         step="fetch",
@@ -109,8 +189,9 @@ def pride_plan(study: Study, designs: dict[str, Design], outdir: Path) -> Plan |
         params={"accession": acc, "files": sorted(wanted)},
         versions={},
         notes=[
-            "pridepy verifies an MD5 only where PRIDE gives one; files without one are "
-            "counted after the download and their SHA-256 is recorded"
+            "each file's MD5 is checked against PRIDE's checksum list after the download "
+            "(a mismatch fails the step); files the list has no MD5 for are named, and "
+            "every file's SHA-256 is recorded"
         ],
         after=after,
     )

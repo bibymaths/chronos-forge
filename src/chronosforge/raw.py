@@ -153,7 +153,11 @@ class Raw:
                 break
         extra: dict[str, Any] = {}
         if status == 0 and plan.after is not None:
-            extra = plan.after()
+            try:
+                extra = plan.after()
+            except StepError as exc:
+                self.ledger.finish(key, 1, {"error": str(exc)})
+                raise
         self.ledger.finish(key, status, extra)
         if status != 0:
             raise StepError(
@@ -238,47 +242,49 @@ class Raw:
                 raise StepError(
                     f"adopt.{name}: {a.file} is missing and no url is given; download it yourself"
                 )
-            pride = self.study.accessions.get("pride", ())
-            if "pride" in a.url and pride:
-                cmds.append(
-                    Command(
-                        (
-                            "pridepy",
-                            "download-files-by-list",
-                            "-a",
-                            pride[0],
-                            "-f",
-                            Path(a.url).name,
-                            "-o",
-                            str(a.file.parent),
-                            "-p",
-                            "ftp",
-                            "--skip-if-downloaded-already",
-                            "--checksum-check",
-                        ),
-                        why=f"fetch adopt.{name}: {Path(a.url).name} from {pride[0]}",
-                    )
+            # The study gives the exact URL, so no PRIDE file listing is needed (that
+            # listing can be slow enough for pridepy to time out). The MD5 check
+            # against PRIDE's checksum list follows in after().
+            cmds.append(
+                Command(
+                    ("curl", "-fL", "--create-dirs", "-o", str(a.file), a.url),
+                    why=f"fetch adopt.{name}: {Path(a.url).name}",
                 )
-            else:
-                cmds.append(
-                    Command(
-                        ("curl", "-fL", "--create-dirs", "-o", str(a.file), a.url),
-                        why=f"fetch adopt.{name}",
-                    )
-                )
+            )
+
+        pride_files = {
+            Path(a.url).name: a.file
+            for a in self.study.adopt.values()
+            if a.url and "pride" in a.url
+        }
 
         def after() -> dict[str, Any]:
-            return {
+            extra: dict[str, Any] = {
                 "sha256": {
                     str(a.file): sha256_file(a.file)
                     for a in self.study.adopt.values()
                     if a.file.is_file()
                 }
             }
+            pride = self.study.accessions.get("pride", ())
+            if pride_files and pride:
+                local = next(
+                    (
+                        p.parent / f"{pride[0]}-checksum.tsv"
+                        for p in pride_files.values()
+                        if (p.parent / f"{pride[0]}-checksum.tsv").is_file()
+                    ),
+                    None,
+                )
+                sums = fetch_engine.pride_checksums(pride[0], local=local)
+                extra.update(
+                    fetch_engine.raise_on_mismatch(fetch_engine.verify_md5(pride_files, sums))
+                )
+            return extra
 
         return Plan(
             step="fetch",
-            engine="pridepy",
+            engine="curl",
             outdir=self.outdir,
             commands=cmds,
             params={n: a.url for n, a in self.study.adopt.items()},
@@ -410,11 +416,15 @@ class Raw:
                 "design_samples": report.design_samples,
                 "table_samples": report.table_samples,
                 "table_samples_not_in_design": len(report.table_samples_not_in_design),
+                "design_kept": report.design_kept,
+                "design_excluded": report.design_excluded,
             },
         )
         say(
             f"{key}: recorded {path.name} (sha256 {digest[:12]}...); "
-            f"{report.design_samples} design samples of {report.table_samples} in the table; "
+            f"{report.design_samples} design samples of {report.table_samples} in the table "
+            f"({report.design_kept} kept, "
+            f"{sum(report.design_excluded.values())} excluded with a reason); "
             + ("ready for ptmcurve" if ready else f"not read by ptmcurve: {report.why}")
         )
         return self
