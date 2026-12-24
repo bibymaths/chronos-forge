@@ -7,7 +7,7 @@
 #   bash run_pipeline.sh --study-id <ID> --layer protein [OPTIONS]
 #
 # Required arguments:
-#   --study-id   PRIDE/GEO accession or internal study identifier (e.g. PXD028735)
+#   --study-id   PRIDE/GEO accession or internal study identifier (e.g. STUDY001)
 #   --layer      MS quantification layer: protein (phospho is rejected, see below)
 #
 # Optional arguments:
@@ -43,8 +43,8 @@
 #
 # Example:
 #   bash run_pipeline.sh --study-id TEST001 --layer protein --dry-run
-#   bash run_pipeline.sh --study-id PXD028735 --layer protein --execution-mode real \
-#       --ms-time-unit minutes --organism "Homo sapiens" --ms-enrichment none
+#   bash run_pipeline.sh --study-id STUDY001 --layer protein --execution-mode real \
+#       --skip-phases 1,2 --ms-time-unit minutes --organism "Homo sapiens" --ms-enrichment none
 #
 # Environment variables:
 #   PYTHON_BIN     Python executable to use (default: python3 from PATH)
@@ -80,7 +80,7 @@ Usage:
   bash run_pipeline.sh --study-id <ID> --layer protein [OPTIONS]
 
 Required arguments:
-  --study-id   PRIDE/GEO accession or internal study identifier (e.g. PXD028735)
+  --study-id   PRIDE/GEO accession or internal study identifier (e.g. STUDY001)
   --layer      MS quantification layer: protein (phospho is rejected, see below)
 
 Optional arguments:
@@ -116,8 +116,8 @@ Output locations (under the repository root):
 
 Example:
   bash run_pipeline.sh --study-id TEST001 --layer protein --dry-run
-  bash run_pipeline.sh --study-id PXD028735 --layer protein --execution-mode real \
-      --ms-time-unit minutes --organism "Homo sapiens" --ms-enrichment none
+  bash run_pipeline.sh --study-id STUDY001 --layer protein --execution-mode real \
+      --skip-phases 1,2 --ms-time-unit minutes --organism "Homo sapiens" --ms-enrichment none
 
 Environment variables:
   PYTHON_BIN     Python executable to use (default: python3 from PATH)
@@ -204,6 +204,17 @@ if [[ "${EXECUTION_MODE}" == "real" ]] && ! _skip_phase 4; then
         echo "       a protein roll-up of phospho-enriched (or unknown-enrichment) samples is not global protein abundance." >&2
         exit 1
     fi
+fi
+# Phases 1 and 2 only ever handle placeholder inputs: phase 1 renames the first
+# four raw files of a project to file1-4.raw and gives them an invented
+# TNF_T0/TNF_T60 design, and phase 2 always runs "-profile docker,test", which
+# uses the bundled test inputs. Neither may run as part of a real analysis.
+if [[ "${EXECUTION_MODE}" == "real" ]] && { ! _skip_phase 1 || ! _skip_phase 2; }; then
+    echo "ERROR: phases 1 and 2 cannot run with --execution-mode real." >&2
+    echo "       Phase 1 attaches an invented design (file1-4.raw, TNF_T0/TNF_T60) to whatever it downloads;" >&2
+    echo "       phase 2 always uses '-profile docker,test', i.e. the bundled placeholder inputs." >&2
+    echo "       Add --skip-phases 1,2 and supply real MS results yourself, or use the chronosforge package (docs/DESIGN.md)." >&2
+    exit 2
 fi
 if [[ -z "${ORGANISM}" ]]; then
     if [[ "${EXECUTION_MODE}" == "real" ]] && { ! _skip_phase 4 || ! _skip_phase 5; }; then
