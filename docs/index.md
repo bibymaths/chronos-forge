@@ -1,6 +1,11 @@
-# ChronosForge
+---
+title: Home
+---
 
-<img alt="ChronosForge: raw MS and RNA-seq runs in, recorded files out" src="assets/brand/wordmark-light.svg" width="620">
+<div class="hero" markdown>
+![ChronosForge: raw MS and RNA-seq runs in, recorded files out](assets/brand/wordmark-light.svg#only-light)
+![ChronosForge: raw MS and RNA-seq runs in, recorded files out](assets/brand/wordmark-dark.svg#only-dark)
+</div>
 
 The raw-data front end of the PhosKinTime ecosystem: it runs public pipelines
 on raw MS and RNA-seq files, records exactly what ran, and hands over files

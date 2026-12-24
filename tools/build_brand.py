@@ -188,11 +188,7 @@ def rasters():
     for s, d in zip(sizes, data, strict=True):
         head += struct.pack("<BBBBHHII", s, s, 0, 0, 1, 32, len(d), offset)
         offset += len(d)
-    ico = bytes(head) + b"".join(data)
-    (OUT / "favicon.ico").write_bytes(ico)
-    # The default MkDocs theme takes its favicon from docs/img/favicon.ico.
-    (ROOT / "docs" / "img").mkdir(exist_ok=True)
-    (ROOT / "docs" / "img" / "favicon.ico").write_bytes(ico)
+    (OUT / "favicon.ico").write_bytes(bytes(head) + b"".join(data))
 
 
 def main():
