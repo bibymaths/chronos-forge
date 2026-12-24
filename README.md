@@ -6,6 +6,7 @@
 </p>
 
 [![ci](https://github.com/bibymaths/chronos-forge/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/bibymaths/chronos-forge/actions/workflows/ci.yml)
+[![DOI](https://zenodo.org/badge/DOI/10.5281/zenodo.25613451.svg)](https://doi.org/10.5281/zenodo.25613451)
 [![licence: MIT](https://img.shields.io/badge/licence-MIT-1f2a44)](LICENSE)
 
 ChronosForge is the raw-data front end of the PhosKinTime ecosystem. It reads
@@ -143,6 +144,7 @@ Live tests are marked `live` and skipped by default. Licence: see
 
 ## Citing and contributing
 
-Cite ChronosForge with [CITATION.cff](CITATION.cff) (GitHub's "Cite this repository"), together with the
+Cite ChronosForge as [doi:10.5281/zenodo.25613451](https://doi.org/10.5281/zenodo.25613451) (all versions; each
+release has its own DOI on Zenodo) or with [CITATION.cff](CITATION.cff) (GitHub's "Cite this repository"), together with the
 pipelines, tools and datasets it ran, whose versions and accessions it records. See
 [CONTRIBUTING.md](CONTRIBUTING.md), [SUPPORT.md](SUPPORT.md) and [SECURITY.md](SECURITY.md).
