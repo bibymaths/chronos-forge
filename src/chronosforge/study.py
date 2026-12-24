@@ -77,6 +77,19 @@ class FragPipe:
 
 
 @dataclass(frozen=True)
+class MaxQuant:
+    """A MaxQuant installation the user provides (never downloaded here)."""
+
+    dir: Path | None
+    version: str | None
+    threads: int = 0
+
+    @property
+    def cmd_dll(self) -> Path | None:
+        return self.dir / "bin" / "MaxQuantCmd.dll" if self.dir else None
+
+
+@dataclass(frozen=True)
 class Study:
     """A validated study file."""
 
@@ -96,6 +109,7 @@ class Study:
     nextflow_config: tuple[Path, ...]
     pipelines: dict[str, str]
     fragpipe: FragPipe
+    maxquant: MaxQuant
     params: dict[str, dict[str, Any]]
     layers: dict[str, Layer]
     adopt: dict[str, Adopted]
@@ -158,7 +172,7 @@ def _unknown_keys(
     data: dict[str, Any], file: str, problems: list[Problem], prefix: str = ""
 ) -> None:
     free_tables = {"params.fetchngs", "params.quantms", "params.quantmsdiann", "params.rnaseq"}
-    free_tables |= {"params.fragpipe", "run.profiles"}
+    free_tables |= {"params.fragpipe", "params.maxquant", "run.profiles"}
     for k, v in data.items():
         key = f"{prefix}{k}"
         generic = re.sub(r"^(layers|adopt)\.[^.]+", r"\1.<layer>", key)
@@ -269,7 +283,8 @@ def load_study(path: str | os.PathLike[str]) -> Study:
                     Problem(
                         file,
                         f"{key}.engine",
-                        f"is {engine!r}; an MS layer uses fragpipe, quantms or quantmsdiann",
+                        f"is {engine!r}; an MS layer uses "
+                        "fragpipe, maxquant, quantms or quantmsdiann",
                         "pick one",
                     )
                 )
@@ -293,6 +308,15 @@ def load_study(path: str | os.PathLike[str]) -> Study:
                 problems.append(
                     Problem(
                         file, f"{key}.engine", "quantmsdiann is for DIA", "use quantms or fragpipe"
+                    )
+                )
+            if engine == "maxquant" and acq not in (None, "DDA"):
+                problems.append(
+                    Problem(
+                        file,
+                        f"{key}.engine",
+                        "the MaxQuant route here supports DDA only",
+                        "use quantmsdiann for DIA",
                     )
                 )
             if engine == "fragpipe" and acq not in (None, "DDA"):
@@ -347,6 +371,19 @@ def load_study(path: str | os.PathLike[str]) -> Study:
                             f"is required because layers.{name} uses fragpipe",
                             "install FragPipe yourself (ChronosForge never downloads it or "
                             "accepts its licence) and give the path",
+                        )
+                    )
+        if engine == "maxquant":
+            mq = data.get("maxquant", {})
+            for req in ("dir", "version"):
+                if req not in mq:
+                    problems.append(
+                        Problem(
+                            file,
+                            f"maxquant.{req}",
+                            f"is required because layers.{name} uses maxquant",
+                            "install MaxQuant yourself (ChronosForge never downloads it or "
+                            "accepts its licence) and give its folder",
                         )
                     )
         if name in MS_LAYERS and engine in MS_ENGINES:
@@ -407,6 +444,7 @@ def _build(p: Path, data: dict[str, Any]) -> Study:
     def opt_path(key: str) -> Path | None:
         return _path(root, fp[key]) if key in fp else None
 
+    mqd = data.get("maxquant", {})
     run = data["run"]
     refs = {k: _path(root, v) for k, v in data.get("references", {}).items()}
     acc = {k: tuple(v) for k, v in data.get("accessions", {}).items()}
@@ -433,6 +471,11 @@ def _build(p: Path, data: dict[str, Any]) -> Study:
             workflow_protein=opt_path("workflow_protein"),
             threads=int(fp.get("threads", 0)),
             ram=int(fp.get("ram", 0)),
+        ),
+        maxquant=MaxQuant(
+            dir=_path(root, mqd["dir"]) if "dir" in mqd else None,
+            version=mqd.get("version"),
+            threads=int(mqd.get("threads", 0)),
         ),
         params={k: dict(v) for k, v in data.get("params", {}).items()},
         layers=layers,

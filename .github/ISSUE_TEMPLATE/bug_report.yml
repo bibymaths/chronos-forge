@@ -1,0 +1,39 @@
+name: Bug report
+description: Something does not work as documented
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: "This is public. Never paste raw data, rows from a dataset's tables, home paths or secrets; use invented files and names."
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened
+      description: What you did, what you expected, what you got
+    validations:
+      required: true
+  - type: textarea
+    id: repro
+    attributes:
+      label: Minimal reproduction
+      description: The commands and a small invented study file or design that show it
+      render: shell
+    validations:
+      required: true
+  - type: textarea
+    id: check
+    attributes:
+      label: Output of `pixi run check <study>`
+      render: text
+  - type: input
+    id: version
+    attributes:
+      label: Version and environment
+      placeholder: "ChronosForge commit, pipeline release, OS, container engine or none"
+    validations:
+      required: true
+  - type: textarea
+    id: logs
+    attributes:
+      label: Logs or traceback
+      render: text

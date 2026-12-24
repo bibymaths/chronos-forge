@@ -47,11 +47,15 @@ exists.
 | `fragpipe.workflow_protein` | string | no |  | Workflow file for protein, e.g. LFQ-MBR. |
 | `fragpipe.threads` | integer | no |  | --threads (0: FragPipe chooses). |
 | `fragpipe.ram` | integer | no |  | --ram in GB (0: FragPipe chooses). |
+| `maxquant.dir` | string | no |  | MaxQuant folder holding bin/MaxQuantCmd.dll (you install it). |
+| `maxquant.version` | string | no |  | MaxQuant version you installed, e.g. '2.9.0.0'. |
+| `maxquant.threads` | integer | no |  | numThreads in mqpar.xml (0: MaxQuant's default). |
 | `params.fetchngs` | table | no |  | Extra fetchngs parameters (name = value). |
 | `params.quantms` | table | no |  | Extra quantms parameters. |
 | `params.quantmsdiann` | table | no |  | Extra quantmsdiann parameters. |
 | `params.rnaseq` | table | no |  | Extra rnaseq parameters. |
 | `params.fragpipe` | table | no |  | Workflow overrides (key = value) for FragPipe. |
+| `params.maxquant` | table | no |  | mqpar.xml overrides (element = value) for MaxQuant. |
 | `release.root` | string | no |  | Folder named 'results' that releases go under. |
 | `release.ledger_dir` | string | no |  | External digest ledger (outside release.root). |
 | `release.project` | string | no |  | Project id, e.g. 'TRK_NB' (A-Z, 0-9, _; 3-32). |
@@ -60,7 +64,7 @@ exists.
 | `release.version` | string | no |  | Release version vX.Y.Z; never reused. |
 | `layers.<layer>.design` | string | yes |  | SDRF (MS) or sample sheet (mRNA). |
 | `layers.<layer>.time_unit` | string | yes |  | Unit of bare times: s, min or h (d -> h). |
-| `layers.<layer>.engine` | string | yes |  | fragpipe, quantms, quantmsdiann or rnaseq. |
+| `layers.<layer>.engine` | string | yes |  | fragpipe, maxquant, quantms, quantmsdiann or rnaseq. |
 | `layers.<layer>.raw_dir` | string | yes |  | Where the raw files are, or will be downloaded. |
 | `layers.<layer>.acquisition` | string | no | `DDA`, `DIA` | MS only: DDA or DIA. |
 | `layers.<layer>.label` | string | no |  | MS only: 'label free', 'TMT', ... as in the SDRF. |
@@ -91,7 +95,7 @@ says how to fix it.
   - The `phospho` layer has `enrichment = "phospho"`; the `protein` layer has
     `enrichment = "none"`. A protein layer never comes from enriched runs.
   - `engine`: `quantms` is for DDA, `quantmsdiann` for DIA, and the FragPipe
-    route here is for DDA.
+    and MaxQuant routes here are for DDA.
   - Searching needs `references.protein_fasta`.
 - **The mRNA layer** uses `engine = "rnaseq"` and needs
   `references.genome_fasta` and `references.annotation_gtf`.
@@ -101,6 +105,11 @@ says how to fix it.
 - `engine = "fragpipe"` needs `fragpipe.executable`, `fragpipe.version` and
   the workflow for that layer. ChronosForge never downloads FragPipe and never
   accepts its licence for you.
+- `engine = "maxquant"` needs `maxquant.dir` (the unpacked MaxQuant folder,
+  with `bin/MaxQuantCmd.dll`) and `maxquant.version`. ChronosForge never
+  downloads MaxQuant and never accepts its licence for you. Its runs must be
+  all `.d`/`.d.zip` (Bruker timsTOF) or all `.raw` (Thermo), and no sample
+  name may contain `___`.
 - `time_unit` is `s`, `min` or `h`; `d` is accepted and stored as hours.
 
 ## Rules checked when a design is read

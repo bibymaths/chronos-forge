@@ -37,14 +37,14 @@ records the SHA-256 too.
    so the phospho layer is marked ready. ptmcurve does not read FragPipe
    protein tables, so the protein layer is recorded but not handed to
    ptmcurve.
-2. **Run FragPipe headless on the 48 raw files.** FragPipe is the default
-   engine for raw DDA files on this server, which has no container engine.
-   quantms cannot run here (no conda support; see `check()`).
-   **Blocked (2026-12-24):** MSFragger and IonQuant, which FragPipe needs,
-   come under an academic licence that requires an email address issued by
-   a current academic institution. The owner has none, so FragPipe cannot be
-   obtained. Other routes are listed in `checked.md` ("Search engines for
-   route 2"), and none has been chosen yet.
+2. **Run MaxQuant on the 48 raw files.** Not run yet. FragPipe was the
+   first choice, but MSFragger and IonQuant come under an academic licence
+   that requires an email address from a current academic institution, and
+   the owner has none. quantms cannot run here (no conda support; see
+   `check()`). The other engines compared are in `checked.md` ("Search
+   engines for route 2"). MaxQuant 2.9.0 reads Bruker `.d` folders on Linux
+   (it ships `libtimsdata.so`) and runs on the .NET 8 runtime from pixi; you
+   install MaxQuant yourself and accept its licence.
 
 ## Commands
 
@@ -65,8 +65,8 @@ pixi run adopt studies/trk_neuroblastoma.toml protein
 pixi run exports studies/trk_neuroblastoma.toml
 pixi run release studies/trk_neuroblastoma.toml       # optional: finalise route 1
 
-# Route 2: FragPipe on the subset (83.3 GB of raw files)
-export FRAGPIPE_HOME=/path/to/your/fragpipe          # installed and licensed by you
+# Route 2: MaxQuant on the subset (83.3 GB of raw files)
+export MAXQUANT_HOME=/path/to/MaxQuant_v.2.9.0       # unpacked and licensed by you
 #   and put the protein FASTA at runs/refs/uniprot_human_swissprot.fasta
 #   (or change references.protein_fasta), recording its UniProt release
 pixi run check studies/trk_neuroblastoma.toml
@@ -94,12 +94,16 @@ version is never overwritten.
 
 ## Resources
 
-| | route 1 (adopt) | route 2 (FragPipe) |
+| | route 1 (adopt) | route 2 (MaxQuant) |
 |---|---|---|
 | download | 113.2 MB | 83.3 GB |
-| disk | about 120 MB | 83.3 GB of zips, plus the unpacked `.d` folders (size **unknown** until one is unpacked), plus FragPipe's workspace: about 60 % of the uncompressed `.d` size, up to 250 % with Bruker compression (FragPipe documentation) |
-| memory | small (ChronosForge reads table headers and SHA-256 sums) | FragPipe documentation: "timsTOF data will likely need 24 GB or more" |
+| disk | about 120 MB | 83.3 GB of zips, plus the unpacked `.d` folders (size **unknown** until one is unpacked), plus MaxQuant's intermediate files next to the raw files (size **unknown**) |
+| memory | small (ChronosForge reads table headers and SHA-256 sums) | **unknown** |
 | time | minutes | **unknown** |
+
+Before the full download, a first MaxQuant run on 2 of the 48 files (one
+phospho, one protein) would show the unpacked size, memory and time per
+file. That needs a second, two-run study file; it has not been made.
 
 This server has 48 cores, 125 GB of memory and 64 TB free on `/home`
 (2026-12-24).
@@ -158,24 +162,24 @@ docstring.
 
 ## How to compare route 2 with the authors
 
-The authors' site table (route 1) and a new FragPipe search (route 2) cover
+The authors' site table (route 1) and a new MaxQuant search (route 2) cover
 the same 24 phospho runs. ChronosForge computes no statistics and does not
 make this comparison itself. To compare:
 
 1. Keep the search the same where the paper says how: Swiss-Prot human,
-   MSFragger, localisation probability > 0.75 for quantified sites. Note
-   everything that differs: FragPipe version, FASTA release, workflow
-   defaults.
+   localisation probability > 0.75 for quantified sites. Everything else
+   differs and must be noted: a different search engine (MaxQuant's
+   Andromeda, not MSFragger), different quantification (MaxQuant LFQ, not
+   IonQuant), the FASTA release, and MaxQuant 2.9.0's TIMS-DDA defaults.
 2. Compare site identity: the set of (protein, residue, position) in the
    authors' table against the new one, for the 24 runs.
 3. Compare per-run intensities for the shared sites (for example, rank
    correlation of log2 intensities, run by run), and count the sites found
    by only one route.
-4. ptmcurve can fit both routes **only if** route 2 writes a table that
-   ptmcurve reads. FragPipe 25 writes one `combined_site.tsv` with a
-   `Modification` column, and ptmcurve does not read that layout yet;
-   FragPipe 21–24 write `combined_site_STY_79.9663.tsv`, which it reads. See
-   the questions in the final report.
+4. ptmcurve reads MaxQuant's `Phospho (STY)Sites.txt` (its README lists it);
+   ptmcurve's tests use files from MaxQuant 1.3.0.5 and an unrecorded
+   version, not 2.9.0, so whether it reads a 2.9.0 site table is
+   **unverified** until one exists.
 
 ## What has been run for this pilot
 
@@ -216,4 +220,6 @@ make this comparison itself. To compare:
   checks that fetchngs starts and wires its steps with `-profile mamba` on
   this server. It downloads no sequencing data and checks nothing about the
   data. It is not part of the pilot.
-- No raw file was downloaded and FragPipe was not run (route 2).
+- No raw file was downloaded and MaxQuant was not run (route 2). MaxQuant
+  2.9.0 was only started: `MaxQuantCmd --version`, `--create` and
+  `--dryrun` on an invented empty `.d` folder (2026-12-24).

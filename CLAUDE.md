@@ -2,7 +2,7 @@
 
 ## Mission and scope
 
-ChronosForge (`bibymaths/chronos-forge`) is the raw-data front end of the PhosKinTime ecosystem. The `chronosforge` package (`src/chronosforge/`) reads a study file (`studies/<id>.toml`), runs public pipelines (nf-core/fetchngs, FragPipe headless, bigbio/quantms, bigbio/quantmsdiann, nf-core/rnaseq) on raw MS and RNA-seq files, records exactly what ran, and hands over files that ptmcurve can read. It computes no statistics, fold changes, identifier mappings or imputation. Read `docs/DESIGN.md` first; `docs/checked.md` records every fact checked against a primary source and when.
+ChronosForge (`bibymaths/chronos-forge`) is the raw-data front end of the PhosKinTime ecosystem. The `chronosforge` package (`src/chronosforge/`) reads a study file (`studies/<id>.toml`), runs public pipelines (nf-core/fetchngs, FragPipe headless, MaxQuant, bigbio/quantms, bigbio/quantmsdiann, nf-core/rnaseq) on raw MS and RNA-seq files, records exactly what ran, and hands over files that ptmcurve can read. It computes no statistics, fold changes, identifier mappings or imputation. Read `docs/DESIGN.md` first; `docs/checked.md` records every fact checked against a primary source and when.
 
 The environment is pixi (`pixi.toml`, `pixi.lock`): Python 3.12, Nextflow, Java 17 and mamba. On the development server there is no container engine and no root; quantms and quantmsdiann are dry-run only there.
 
@@ -36,7 +36,7 @@ The environment is pixi (`pixi.toml`, `pixi.lock`): Python 3.12, Nextflow, Java 
 - Nothing is assumed silently: a missing time unit, enrichment, organism or replicate is an error that names the file and field. Nothing is dropped silently: every unusable run, gene or row is counted with its reason.
 - Phospho-enriched and unenriched runs stay separate. A protein layer never comes from enriched runs.
 - Every command is shown before it runs; the pipeline's own progress output stays visible.
-- Never download a licensed tool (FragPipe, MSFragger, DIA-NN) or accept its licence on the user's behalf; its path comes from the study file.
+- Never download a licensed tool (FragPipe, MSFragger, MaxQuant, DIA-NN) or accept its licence on the user's behalf; its path comes from the study file.
 - The invariants above that name `ms_pipeline/bin/msstats_format.R`, `db_write.py`, the schema-2.0 layers or `run_pipeline.sh` apply to the legacy code at `v0.1.0-legacy` only; their scientific content (separate assays, no copied values, unique ids, no silent zeros) applies everywhere.
 
 ## Engineering process

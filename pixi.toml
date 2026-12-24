@@ -13,6 +13,8 @@ mamba = "*"
 pridepy = ">=0.0.16"
 # hpc_storage (release) reads and writes YAML.
 pyyaml = ">=6.0"
+# MaxQuant (engine = "maxquant") runs on .NET 8; MaxQuant itself is never installed here.
+dotnet-runtime = "8.*"
 
 [pypi-dependencies]
 chronosforge = { path = ".", editable = true }
@@ -33,7 +35,7 @@ NXF_CONDA_CACHEDIR = "$HOME/.cache/chronosforge/nxf-conda"
 
 # ── Quality ──────────────────────────────────────────────────────────────────
 [tasks]
-lint = "ruff check src tests/front_end && ruff format --check src tests/front_end"
+lint = "ruff check src tests/front_end tools && ruff format --check src tests/front_end tools"
 typecheck = "mypy src"
 test = "python -m pytest tests -q -m 'not live'"
 docs = "mkdocs build --strict --site-dir site"

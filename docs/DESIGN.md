@@ -24,12 +24,12 @@ raw.release()   # checksums, provenance, finalised copy
   file, time unit). The design for MS comes from an SDRF, for RNA from a
   sample sheet.
 - **Builds and runs a command** for each step, prints it before running it,
-  and leaves Nextflow's or FragPipe's own progress output alone. Python
+  and leaves Nextflow's, FragPipe's or MaxQuant's own progress output alone. Python
   builds the command and reads the outputs; there is no Nextflow or R code of
   our own.
 - **Engines.** `fetch()`: nf-core/fetchngs 2.0.0, or pridepy for a subset of a
-  PRIDE project. `phospho()`/`protein()`: FragPipe headless for DDA (the
-  default where no container engine is available), bigbio/quantms 1.10.0
+  PRIDE project. `phospho()`/`protein()`: FragPipe headless or MaxQuant for
+  DDA (where no container engine is available), bigbio/quantms 1.10.0
   (DDA) or bigbio/quantmsdiann v2.3.0 (DIA). `mrna()`: nf-core/rnaseq 3.28.0.
   quantms and quantmsdiann have no conda profile, so without Docker,
   Singularity, Apptainer or Podman they can only be dry-run.
@@ -61,6 +61,8 @@ counted, with its reason.
 | phospho / protein from quantms or quantmsdiann | the QPX dataset and the SDRF, unconverted | planned (ptmcurve does not read QPX yet) |
 | phospho from FragPipe run here | FragPipe's site table, plus a design file | yes for 21–24 `combined_site_<mod>.tsv`; no for FragPipe 25's single `combined_site.tsv` |
 | protein from FragPipe run here | `combined_protein.tsv`, plus a design file | no |
+| phospho from MaxQuant run here | `combined/txt/Phospho (STY)Sites.txt`, plus a design file | yes, by ptmcurve's README; its tests use MaxQuant 1.3.0.5 files, not 2.9.0 |
+| protein from MaxQuant run here | `combined/txt/proteinGroups.txt`, plus a design file | no |
 | mRNA | a long table from `salmon.merged.gene_tpm.tsv`: log2 TPM, one row per gene × sample | yes (ptmcurve long table) |
 
 The design file for `ptmcurve --design` has the columns ptmcurve documents:

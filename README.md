@@ -1,4 +1,12 @@
-# ChronosForge
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/assets/brand/wordmark-dark.svg">
+    <img alt="ChronosForge: raw MS and RNA-seq runs in, recorded files out" src="docs/assets/brand/wordmark-light.svg" width="620">
+  </picture>
+</p>
+
+[![ci](https://github.com/bibymaths/chronos-forge/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/bibymaths/chronos-forge/actions/workflows/ci.yml)
+[![licence: MIT](https://img.shields.io/badge/licence-MIT-1f2a44)](LICENSE)
 
 ChronosForge is the raw-data front end of the PhosKinTime ecosystem. It reads
 one study file, runs public pipelines on the study's raw mass-spectrometry and
@@ -31,9 +39,9 @@ pixi install --locked
 pixi run check studies/trk_neuroblastoma.toml
 ```
 
-FragPipe, MSFragger and DIA-NN are licensed tools. ChronosForge never
-downloads them and never accepts their licences for you. If you use FragPipe,
-install it yourself and give its path in the study file.
+FragPipe, MSFragger, MaxQuant and DIA-NN are licensed tools. ChronosForge
+never downloads them and never accepts their licences for you. If you use
+FragPipe or MaxQuant, install it yourself and give its path in the study file.
 
 ## The steps
 
@@ -41,7 +49,7 @@ install it yourself and give its path in the study file.
 |---|---|---|
 | `check()` | lists everything missing at once: tools, container engines, FragPipe, disk, inputs, designs, screening gates | [docs/step-check.md](docs/step-check.md) |
 | `fetch()` | downloads the raw files the designs name: PRIDE with pridepy, SRA/ENA with nf-core/fetchngs 2.0.0; verifies or reports checksums | [docs/step-fetch.md](docs/step-fetch.md) |
-| `phospho()` | searches the phospho-enriched runs: FragPipe headless, bigbio/quantms 1.10.0 (DDA) or bigbio/quantmsdiann v2.3.0 (DIA) | [docs/step-phospho.md](docs/step-phospho.md) |
+| `phospho()` | searches the phospho-enriched runs: FragPipe headless, MaxQuant, bigbio/quantms 1.10.0 (DDA) or bigbio/quantmsdiann v2.3.0 (DIA) | [docs/step-phospho.md](docs/step-phospho.md) |
 | `protein()` | the same for the unenriched runs; a protein layer never comes from enriched runs | [docs/step-protein.md](docs/step-protein.md) |
 | `mrna()` | nf-core/rnaseq 3.28.0, then a gene-level long table for ptmcurve | [docs/step-mrna.md](docs/step-mrna.md) |
 | `adopt(layer, file)` | uses a table somebody else produced, with its source, SHA-256 and tool version | [docs/step-adopt.md](docs/step-adopt.md) |
@@ -90,15 +98,15 @@ containers (`unshare -Ur true` fails) and no root. So:
   inside the pixi environment and one shared `NXF_CONDA_CACHEDIR`.
 - quantms 1.10.0 and quantmsdiann v2.3.0 have no conda support. Here they are
   dry runs only, and `check()` says so.
-- The MS route is FragPipe headless for raw DDA files, or `adopt()` for
-  existing tables.
+- The MS routes for raw DDA files are FragPipe headless and MaxQuant (on the
+  .NET 8 runtime from pixi), or `adopt()` for existing tables.
 
 ## The pilot
 
 PXD054441 (Maher et al. 2024): TrkA in SH-SY5Y cells after NGF, 24 phospho
 and 24 proteome runs. It is prepared and **not run**. See
 [docs/PILOT.md](docs/PILOT.md) for the commands, the download size (113 MB to
-adopt the authors' tables, 83.3 GB of raw files for FragPipe), and every
+adopt the authors' tables, 83.3 GB of raw files for MaxQuant), and every
 design value that is not confirmed.
 
 ## What is not validated
@@ -132,3 +140,9 @@ pixi lock --check
 
 Live tests are marked `live` and skipped by default. Licence: see
 [LICENSE](LICENSE).
+
+## Citing and contributing
+
+Cite ChronosForge with [CITATION.cff](CITATION.cff) (GitHub's "Cite this repository"), together with the
+pipelines, tools and datasets it ran, whose versions and accessions it records. See
+[CONTRIBUTING.md](CONTRIBUTING.md), [SUPPORT.md](SUPPORT.md) and [SECURITY.md](SECURITY.md).

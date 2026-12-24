@@ -43,7 +43,7 @@ CONTAINER_ONLY = frozenset({"quantms", "quantmsdiann"})
 
 LAYERS = ("phospho", "protein", "mrna")
 MS_LAYERS = ("phospho", "protein")
-MS_ENGINES = ("fragpipe", "quantms", "quantmsdiann")
+MS_ENGINES = ("fragpipe", "maxquant", "quantms", "quantmsdiann")
 STATUSES = ("pending", "approved", "rejected")
 CONTAINER_PROFILES = ("docker", "singularity", "apptainer", "podman", "charliecloud", "shifter")
 CONDA_PROFILES = ("conda", "mamba")
@@ -92,11 +92,17 @@ FIELDS: tuple[Field, ...] = (
     Field("fragpipe.workflow_protein", str, False, "Workflow file for protein, e.g. LFQ-MBR."),
     Field("fragpipe.threads", int, False, "--threads (0: FragPipe chooses)."),
     Field("fragpipe.ram", int, False, "--ram in GB (0: FragPipe chooses)."),
+    Field(
+        "maxquant.dir", str, False, "MaxQuant folder holding bin/MaxQuantCmd.dll (you install it)."
+    ),
+    Field("maxquant.version", str, False, "MaxQuant version you installed, e.g. '2.9.0.0'."),
+    Field("maxquant.threads", int, False, "numThreads in mqpar.xml (0: MaxQuant's default)."),
     Field("params.fetchngs", dict, False, "Extra fetchngs parameters (name = value)."),
     Field("params.quantms", dict, False, "Extra quantms parameters."),
     Field("params.quantmsdiann", dict, False, "Extra quantmsdiann parameters."),
     Field("params.rnaseq", dict, False, "Extra rnaseq parameters."),
     Field("params.fragpipe", dict, False, "Workflow overrides (key = value) for FragPipe."),
+    Field("params.maxquant", dict, False, "mqpar.xml overrides (element = value) for MaxQuant."),
     Field("release.root", str, False, "Folder named 'results' that releases go under."),
     Field("release.ledger_dir", str, False, "External digest ledger (outside release.root)."),
     Field("release.project", str, False, "Project id, e.g. 'TRK_NB' (A-Z, 0-9, _; 3-32)."),
@@ -105,7 +111,9 @@ FIELDS: tuple[Field, ...] = (
     Field("release.version", str, False, "Release version vX.Y.Z; never reused."),
     Field("layers.<layer>.design", str, True, "SDRF (MS) or sample sheet (mRNA)."),
     Field("layers.<layer>.time_unit", str, True, "Unit of bare times: s, min or h (d -> h)."),
-    Field("layers.<layer>.engine", str, True, "fragpipe, quantms, quantmsdiann or rnaseq."),
+    Field(
+        "layers.<layer>.engine", str, True, "fragpipe, maxquant, quantms, quantmsdiann or rnaseq."
+    ),
     Field("layers.<layer>.raw_dir", str, True, "Where the raw files are, or will be downloaded."),
     Field("layers.<layer>.acquisition", str, False, "MS only: DDA or DIA.", ("DDA", "DIA")),
     Field("layers.<layer>.label", str, False, "MS only: 'label free', 'TMT', ... as in the SDRF."),

@@ -1,0 +1,22 @@
+cff-version: 1.2.0
+message: "If you use this software, please cite it as below. Cite also the pipelines it ran (nf-core, bigbio), the tools you installed (FragPipe, MaxQuant) and the datasets you used; ChronosForge records their versions and accessions for each run."
+type: software
+title: "ChronosForge"
+abstract: "The raw-data front end of the PhosKinTime ecosystem: reads one study file, runs public mass-spectrometry and RNA-seq pipelines on raw files, records exactly what ran (inputs, parameters, versions, checksums), and hands over files that ptmcurve reads. It computes no statistics, fold changes, identifier mappings or imputation. This citation is for the software, not for any data."
+authors:
+  - family-names: "Mishra"
+    given-names: "Abhinav"
+    orcid: "https://orcid.org/0009-0005-3179-7408"
+repository-code: "https://github.com/bibymaths/chronos-forge"
+license: MIT
+version: 0.2.0.dev0
+keywords:
+  - mass spectrometry
+  - phosphoproteomics
+  - proteomics
+  - RNA-seq
+  - time series
+  - provenance
+  - reproducibility
+  - Nextflow
+  - nf-core

@@ -25,6 +25,7 @@ from .design import Design, read_design
 from .engines import Plan
 from .engines import fetch as fetch_engine
 from .engines import fragpipe as fragpipe_engine
+from .engines import maxquant as maxquant_engine
 from .engines import quantms as quantms_engine
 from .engines import rnaseq as rnaseq_engine
 from .errors import NotReadyError, StepError
@@ -169,7 +170,9 @@ class Raw:
     # ── steps ──────────────────────────────────────────────────────────────
     def check(self) -> Raw:
         """Print everything that is missing, all at once."""
-        uses_nf = any(layer.engine != "fragpipe" for layer in self.study.layers.values())
+        uses_nf = any(
+            layer.engine not in ("fragpipe", "maxquant") for layer in self.study.layers.values()
+        )
         uses_nf = uses_nf or any(
             r.run_accession for r in (self._safe_design("mrna") or Design("", Path(), [])).runs
         )
@@ -301,6 +304,8 @@ class Raw:
         design = self.design(layer_name)
         if layer.engine == "fragpipe":
             plan = fragpipe_engine.plan(self.study, layer, design, self.outdir, False)
+        elif layer.engine == "maxquant":
+            plan = maxquant_engine.plan(self.study, layer, design, self.outdir, False)
         else:
             plan = quantms_engine.plan(
                 self.study, layer, design, self.outdir, False, self._container_engines()
@@ -309,7 +314,7 @@ class Raw:
         return self
 
     def phospho(self, dry_run: bool | None = None, again: bool | None = None) -> Raw:
-        """Search and quantify the phospho-enriched runs (FragPipe, quantms or quantmsdiann)."""
+        """Search and quantify the phospho-enriched runs (FragPipe, MaxQuant or quantms)."""
         return self._ms("phospho", dry_run, again)
 
     def protein(self, dry_run: bool | None = None, again: bool | None = None) -> Raw:
@@ -459,8 +464,13 @@ class Raw:
                 continue
             design = self.design(name)
             results = Path(e["outdir"])
-            if layer.engine == "fragpipe":
-                names = {r.sample: fragpipe_engine.experiment_name(r.sample) for r in design.runs}
+            if layer.engine in ("fragpipe", "maxquant"):
+                # FragPipe renames experiments; MaxQuant keeps the sample name.
+                names = (
+                    {r.sample: fragpipe_engine.experiment_name(r.sample) for r in design.runs}
+                    if layer.engine == "fragpipe"
+                    else None
+                )
                 dpath = exports / f"{name}_design.csv"
                 files = (
                     [Path(p) for p in e.get("site_tables", [])]
