@@ -217,4 +217,6 @@ from a PRIDE project, given a filename list"), from `pridepy ... --help`.
 | Docker | client 29.1.3 present; permission denied on `/var/run/docker.sock` |
 | Apptainer | a user-installed 1.3.3 is present under the home folder; without unprivileged user namespaces it cannot start containers here (not tried) |
 | conda / mamba | conda 26.3.2 (via pixi) and micromamba present; no `mamba` outside pixi |
-| Nextflow / Java | Nextflow 26.04.0, OpenJDK 25 on the PATH (the project pins its own in `pixi.toml`) |
+| Nextflow / Java | Nextflow 26.04.0, OpenJDK 25 on the PATH; the pixi environment has Nextflow 26.10.9 and OpenJDK 17.0.21 |
+| fetchngs with `-profile mamba` | `nextflow run nf-core/fetchngs -r 2.0.0 -profile test,mamba -stub-run`: 20 tasks completed, 0 failed, 1 min 51 s (a stub run: wiring only, no data) |
+| resources | 48 cores, 125 GB memory, 64 TB free on `/home` |

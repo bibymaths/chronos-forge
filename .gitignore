@@ -229,3 +229,6 @@ ms_pipeline/tests/fixtures/ms/file1.raw
 .nf-test/
 .pixi/
 site/
+
+# Run outputs, raw files, work folders and releases of studies (never in git)
+runs/

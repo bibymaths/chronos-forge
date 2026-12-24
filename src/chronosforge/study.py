@@ -190,8 +190,13 @@ def _unknown_keys(
 
 
 def _path(root: Path, text: str) -> Path:
-    p = Path(os.path.expandvars(os.path.expanduser(text)))
-    return p if p.is_absolute() else (root / p)
+    """Expand ``~`` and ``$VARS``; resolve against the study folder. An unset
+    variable stays in the path (``$FRAGPIPE_HOME/...``), so check() can name it."""
+    expanded = os.path.expandvars(os.path.expanduser(text))
+    if expanded.startswith("$"):
+        return Path(expanded)
+    p = Path(expanded)
+    return Path(os.path.normpath(p if p.is_absolute() else root / p))
 
 
 def load_study(path: str | os.PathLike[str]) -> Study:

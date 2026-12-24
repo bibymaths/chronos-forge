@@ -17,7 +17,13 @@ from pathlib import Path
 from .design import Design, read_design
 from .errors import StudyError
 from .runner import capture
-from .schema import CONDA_PROFILES, CONTAINER_ONLY, CONTAINER_PROFILES, PIPELINE_REPOS
+from .schema import (
+    CONDA_PROFILES,
+    CONTAINER_ONLY,
+    CONTAINER_PROFILES,
+    PINNED_RELEASES,
+    PIPELINE_REPOS,
+)
 from .study import Study
 from .timepoints import _IN_SECONDS
 
@@ -122,19 +128,22 @@ def tool_findings(study: Study, needs_nextflow: bool) -> tuple[list[Finding], li
 def pipeline_findings(study: Study, engines: list[str]) -> list[Finding]:
     out: list[Finding] = []
     used = {layer.engine for layer in study.layers.values()}
-    for pipeline in sorted(used & set(CONTAINER_ONLY)):
+    for pipeline in sorted(CONTAINER_ONLY):
         repo = PIPELINE_REPOS[pipeline]
-        release = study.pipelines.get(pipeline, "?")
+        release = study.pipelines.get(pipeline, PINNED_RELEASES[pipeline])
+        tail = "" if pipeline in used else " (not used by this study)"
         if engines:
-            out.append(Finding(OK, repo, f"{release}: container engine available ({engines})"))
+            out.append(
+                Finding(OK, repo, f"{release}: container engine available ({engines}){tail}")
+            )
         else:
             out.append(
                 Finding(
-                    WARN,
+                    WARN if pipeline in used else OK,
                     repo,
                     f"{release} has no conda or mamba support and needs a container engine "
                     "(docker, singularity, apptainer or podman); none works here, so it runs "
-                    "as a dry run only",
+                    f"as a dry run only{tail}",
                 )
             )
     if "fragpipe" in used:
@@ -151,6 +160,17 @@ def pipeline_findings(study: Study, engines: list[str]) -> list[Finding]:
             ),
         ):
             if path is None:
+                continue
+            if str(path).startswith("$"):
+                var = str(path).split("/")[0]
+                out.append(
+                    Finding(
+                        MISSING,
+                        name,
+                        f"{var} is not set; point it to your FragPipe installation (it is "
+                        "never downloaded here, nor its licence accepted)",
+                    )
+                )
                 continue
             out.append(
                 Finding(OK, name, str(path))

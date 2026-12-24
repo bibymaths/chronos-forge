@@ -74,7 +74,7 @@ args = ["study", { arg = "flags", default = "" }]
 cmd = "python -m chronosforge mrna {{ study }} {{ flags }}"
 
 [tasks.adopt]
-args = ["study", "layer", "file", { arg = "flags", default = "" }]
+args = ["study", "layer", { arg = "file", default = "" }, { arg = "flags", default = "" }]
 cmd = "python -m chronosforge adopt {{ study }} {{ layer }} {{ file }} {{ flags }}"
 
 [tasks.exports]
