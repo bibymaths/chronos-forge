@@ -1,0 +1,9 @@
+# Dependabot cannot read pixi.toml or pixi.lock; Python and tool versions are updated with `pixi update`.
+version: 2
+updates:
+  - package-ecosystem: github-actions
+    directory: "/"
+    schedule: { interval: weekly }
+    open-pull-requests-limit: 5
+    groups:
+      actions: { patterns: ["*"] }
