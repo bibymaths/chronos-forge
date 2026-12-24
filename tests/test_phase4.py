@@ -165,15 +165,24 @@ def test_rna_crosswalk_in_metadata(rna_contrast_dir):
 
 
 def test_shared_uniprot_flagged_not_collapsed(tmp_path):
+    # INVENTED identifiers: two invented genes that share one invented
+    # accession. (This test used to rely on data/idmap pairing NFKB2 with
+    # Q04864, which is REL; that row was false and has been removed.)
+    idmap = tmp_path / "invented_idmap.tsv"
+    idmap.write_text(
+        "ensembl_gene_id\tuniprot_id\tgene_symbol\n"
+        "ENSG_INVENTED_0001\tINVENTED_ACC1\tINVENTEDA\n"
+        "ENSG_INVENTED_0002\tINVENTED_ACC1\tINVENTEDB\n"
+    )
     d = _write_deseq(tmp_path, {
-        "gene_id": ["ENSG00000077150", "ENSG00000162924"],
+        "gene_id": ["ENSG_INVENTED_0001", "ENSG_INVENTED_0002"],
         "log2FoldChange": [1.5, -2.5], "padj": [0.01, 0.02]})
-    b = _rna(d)
-    assert list(b.lfc.index) == ["ENSG00000077150", "ENSG00000162924"]
-    assert b.lfc.loc["ENSG00000077150", "logFC_T6h"] == 1.5
-    assert b.lfc.loc["ENSG00000162924", "logFC_T6h"] == -2.5
+    b = rna_to_matrix(str(d), str(idmap), "T0", None)
+    assert list(b.lfc.index) == ["ENSG_INVENTED_0001", "ENSG_INVENTED_0002"]
+    assert b.lfc.loc["ENSG_INVENTED_0001", "logFC_T6h"] == 1.5
+    assert b.lfc.loc["ENSG_INVENTED_0002", "logFC_T6h"] == -2.5
     assert (b.feature_md["shared_uniprot"] == "true").all()
-    assert (b.feature_md["uniprot_crosswalk"] == "Q04864").all()
+    assert (b.feature_md["uniprot_crosswalk"] == "INVENTED_ACC1").all()
 
 
 def test_rna_nan_padj_preserved(tmp_path):

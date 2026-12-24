@@ -4,13 +4,19 @@ data/ms/checksums.json
 data/rna/*.fastq.gz
 data/rna/checksums.json
 
+# Local copies of third-party files (papers, supplementary tables, the
+# authors' archives) kept under data/ by hand: never in git.
+/data/*.pdf
+/data/*.xlsx
+/data/*.zip
+
 # Nextflow artifacts
 work/
 .nextflow/
 .nextflow.log*
 results/
 test_results/
-studies/
+# studies/ holds study files and their designs (tracked); outputs go to results/.
 
 # Byte-compiled / optimized / DLL files
 __pycache__/
@@ -227,3 +233,8 @@ ms_pipeline/tests/fixtures/ms/file1.raw
 
 # nf-test execution artifacts
 .nf-test/
+.pixi/
+site/
+
+# Run outputs, raw files, work folders and releases of studies (never in git)
+runs/

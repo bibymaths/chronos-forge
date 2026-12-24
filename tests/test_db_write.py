@@ -5,7 +5,7 @@ Covers:
   1. Local write of a schema-2.0 layer dir (no API).
   2. Index mismatch raises ValueError.
   3. Timepoint column mismatch raises ValueError.
-  4. API POST via HTTP mock using the ``responses`` library.
+  4. API POST via HTTP mock using the ``responses`` library (legacy opt-in only).
   5. API_BASE_URL set but API_TOKEN missing exits with an error.
 """
 
@@ -136,7 +136,21 @@ class TestPayload:
 # -- API POST ----------------------------------------------------------
 
 
+def test_http_upload_refused_without_opt_in(tmp_path, matrix_pair, monkeypatch):
+    """chronosptm has no POST layer endpoint, so API mode needs an explicit opt-in."""
+    lfc_path, padj_path = matrix_pair
+    monkeypatch.setenv("API_BASE_URL", "http://test-api")
+    monkeypatch.setenv("API_TOKEN", "tok123")
+    monkeypatch.delenv("CHRONOSFORGE_LEGACY_UPLOAD", raising=False)
+    with pytest.raises(SystemExit, match="does not exist in chronosptm"):
+        main(_args(lfc_path, padj_path))
+
+
 class TestApiPost:
+    @pytest.fixture(autouse=True)
+    def _legacy_upload_opt_in(self, monkeypatch):
+        monkeypatch.setenv("CHRONOSFORGE_LEGACY_UPLOAD", "1")
+
     def test_post_success(self, tmp_path, matrix_pair, monkeypatch):
         """A 201 response from the API completes without error."""
         import responses as resp_lib

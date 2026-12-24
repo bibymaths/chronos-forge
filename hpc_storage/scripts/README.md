@@ -63,7 +63,7 @@ python hpc_storage/scripts/create_project_structure.py \
 ```bash
 export HPC_STORAGE=/scratch/hpc_storage
 python hpc_storage/scripts/create_project_structure.py \
-    --project  PXD028735 \
+    --project  STUDY001 \
     --dataset  DATASET001 \
     --analysis ANALYSIS001 \
     --version  v1.0.0 \
@@ -136,11 +136,11 @@ python hpc_storage/scripts/register_dataset.py \
 export HPC_STORAGE=/scratch/hpc_storage
 python hpc_storage/scripts/register_dataset.py \
     --dataset-id  DATASET001 \
-    --project-id  PXD028735 \
+    --project-id  STUDY001 \
     --sample-id   HeLa_T0_rep1 \
     --condition   T0 \
     --replicate   1 \
-    --raw-file    "${HPC_STORAGE}/raw_archive/PXD028735/DATASET001/20240315_HeLa_T0_rep1.raw" \
+    --raw-file    "${HPC_STORAGE}/raw_archive/STUDY001/DATASET001/20240315_HeLa_T0_rep1.raw" \
     --base-dir    "${HPC_STORAGE}"
 ```
 
@@ -185,7 +185,7 @@ python hpc_storage/scripts/validate_results_tree.py \
 
 ### Example
 ```bash
-export RESULTS_DIR=/scratch/hpc_storage/results/PXD028735/DATASET001/ANALYSIS001/v1.0.0
+export RESULTS_DIR=/scratch/hpc_storage/results/STUDY001/DATASET001/ANALYSIS001/v1.0.0
 python hpc_storage/scripts/validate_results_tree.py \
     --results-root "${RESULTS_DIR}"
 ```
@@ -233,7 +233,7 @@ python hpc_storage/scripts/generate_manifest.py \
 
 ### Example
 ```bash
-export RESULTS_DIR=/scratch/hpc_storage/results/PXD028735/DATASET001/ANALYSIS001/v1.0.0
+export RESULTS_DIR=/scratch/hpc_storage/results/STUDY001/DATASET001/ANALYSIS001/v1.0.0
 python hpc_storage/scripts/generate_manifest.py \
     --analysis-dir "${RESULTS_DIR}"
 # Verify checksums
@@ -285,8 +285,8 @@ python hpc_storage/scripts/collect_provenance.py \
 ```bash
 export HPC_STORAGE=/scratch/hpc_storage
 python hpc_storage/scripts/collect_provenance.py \
-    --project-dir "${HPC_STORAGE}/results/PXD028735" \
-    --output      "${HPC_STORAGE}/results/PXD028735/project_index.json"
+    --project-dir "${HPC_STORAGE}/results/STUDY001" \
+    --output      "${HPC_STORAGE}/results/STUDY001/project_index.json"
 ```
 
 ### Test run

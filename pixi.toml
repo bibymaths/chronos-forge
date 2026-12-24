@@ -1,0 +1,86 @@
+[workspace]
+name = "chronos-forge"
+description = "Raw-data front end of the PhosKinTime ecosystem: runs public pipelines, records what ran, hands files to ptmcurve"
+channels = ["conda-forge", "bioconda"]
+platforms = ["linux-64", "osx-arm64"]
+requires-pixi = ">=0.60"
+
+[dependencies]
+python = "3.12.*"
+nextflow = ">=25.10.4"
+openjdk = "17.*"
+mamba = "*"
+pridepy = ">=0.0.16"
+# hpc_storage (release) reads and writes YAML.
+pyyaml = ">=6.0"
+
+[pypi-dependencies]
+chronosforge = { path = ".", editable = true }
+
+[feature.dev.dependencies]
+pytest = ">=8"
+ruff = ">=0.6"
+mypy = ">=1.10"
+mkdocs = ">=1.6"
+
+[feature.legacy.dependencies]
+# Only for the legacy code (ms_pipeline/, etl/, apps/, data/) and its tests.
+# Removed together with that code on feat/retire-legacy.
+pandas = ">=1.5"
+numpy = ">=1.23"
+requests = ">=2.28"
+responses = ">=0.23"
+
+[environments]
+default = { features = ["dev", "legacy"], solve-group = "default" }
+
+[activation.env]
+# One shared cache for the conda/mamba environments that Nextflow builds for
+# fetchngs and rnaseq. A study file can override it ([run] conda_cache).
+NXF_CONDA_CACHEDIR = "$HOME/.cache/chronosforge/nxf-conda"
+
+# ── Quality ──────────────────────────────────────────────────────────────────
+[tasks]
+lint = "ruff check src tests/front_end && ruff format --check src tests/front_end"
+typecheck = "mypy src"
+test = "python -m pytest tests -q -m 'not live'"
+test-integration = "python -m pytest integration_tests -q"
+docs = "mkdocs build --strict --site-dir site"
+
+# ── Steps (each prints its command before running it) ────────────────────────
+# Usage: pixi run check studies/<id>.toml   (add --dry-run / --again where offered)
+[tasks.check]
+args = ["study"]
+cmd = "python -m chronosforge check {{ study }}"
+
+[tasks.status]
+args = ["study"]
+cmd = "python -m chronosforge status {{ study }}"
+
+[tasks.fetch]
+args = ["study", { arg = "flags", default = "" }]
+cmd = "python -m chronosforge fetch {{ study }} {{ flags }}"
+
+[tasks.phospho]
+args = ["study", { arg = "flags", default = "" }]
+cmd = "python -m chronosforge phospho {{ study }} {{ flags }}"
+
+[tasks.protein]
+args = ["study", { arg = "flags", default = "" }]
+cmd = "python -m chronosforge protein {{ study }} {{ flags }}"
+
+[tasks.mrna]
+args = ["study", { arg = "flags", default = "" }]
+cmd = "python -m chronosforge mrna {{ study }} {{ flags }}"
+
+[tasks.adopt]
+args = ["study", "layer", { arg = "file", default = "" }, { arg = "flags", default = "" }]
+cmd = "python -m chronosforge adopt {{ study }} {{ layer }} {{ file }} {{ flags }}"
+
+[tasks.exports]
+args = ["study"]
+cmd = "python -m chronosforge exports {{ study }}"
+
+[tasks.release]
+args = ["study", { arg = "flags", default = "" }]
+cmd = "python -m chronosforge release {{ study }} {{ flags }}"

@@ -12,7 +12,7 @@ Usage
         --lfc_matrix  results/clean/protein/protein_logFC_matrix.csv \
         --padj_matrix results/clean/protein/protein_padj_matrix.csv \
         [--layer_json ... --feature_metadata ...]   # default: sibling bundle files \
-        --study_id    PXD028735 \
+        --study_id    STUDY001 \
         --layer       protein \
         --organism    "Homo sapiens"
 
@@ -22,6 +22,18 @@ API_BASE_URL   Base URL of the REST API (e.g. http://localhost:8000).
                When unset the script falls back to writing a local study dir.
 API_TOKEN      Bearer token for API authentication.
                Required when API_BASE_URL is set.
+CHRONOSFORGE_LEGACY_UPLOAD
+               Must be "1" for the HTTP upload to run. The upload posts to
+               ``POST /api/v1/studies/{id}/layers/{layer}``, which chronosptm
+               does not have (its backend defines GET routes only; checked at
+               chronosptm e60d13a, see docs/checked.md). Without the opt-in,
+               setting API_BASE_URL is an error.
+
+Scientific note: the matrices this script uploads come from
+``clean_to_timeseries.py``, which takes group comparisons (replicates already
+collapsed by MSstats or DESeq2) and inserts a baseline column with logFC 0 and
+padj 1 that was not measured. They are not raw observations and are not what
+ptmcurve or PhosKinTime need.
 """
 from __future__ import annotations
 
@@ -108,7 +120,7 @@ def main(argv: list[str] | None = None) -> None:
                         help="Path to *_layer.json (default: sibling of --lfc_matrix)")
     parser.add_argument("--feature_metadata", default=None,
                         help="Path to *_feature_metadata.tsv (default: sibling of --lfc_matrix)")
-    parser.add_argument("--study_id", required=True, help="Study identifier (e.g. PXD028735)")
+    parser.add_argument("--study_id", required=True, help="Study identifier (e.g. STUDY001)")
     parser.add_argument("--layer", required=True, choices=list(LAYER_IDS),
                         help="Data layer type; must equal layer_id in layer.json")
     parser.add_argument("--organism", default=None,
@@ -149,6 +161,13 @@ def main(argv: list[str] | None = None) -> None:
     api_token = os.environ.get("API_TOKEN", "")
 
     if api_base_url:
+        if os.environ.get("CHRONOSFORGE_LEGACY_UPLOAD", "") != "1":
+            sys.exit(
+                "Error: API_BASE_URL is set, but the upload endpoint "
+                "POST /api/v1/studies/{id}/layers/{layer} does not exist in chronosptm.\n"
+                "Unset API_BASE_URL to write a local layer directory, or set "
+                "CHRONOSFORGE_LEGACY_UPLOAD=1 if you run a server that implements it."
+            )
         if not api_token:
             sys.exit(
                 "Error: API_BASE_URL is set but API_TOKEN is missing.\n"

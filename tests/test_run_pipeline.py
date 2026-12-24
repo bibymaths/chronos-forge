@@ -86,7 +86,7 @@ def test_default_execution_mode_is_synthetic(tmp_path):
 
 def test_real_mode_full_flags_ok(tmp_path):
     r = _run(tmp_path, "--study-id", "T", "--layer", "protein", *REAL,
-             "--ms-time-unit", "minutes", "--dry-run")
+             "--skip-phases", "1,2", "--ms-time-unit", "minutes", "--dry-run")
     assert r.returncode == 0, r.stderr
     assert "--execution-mode real" in r.stdout
     assert "--sample-enrichment none" in r.stdout
@@ -94,9 +94,21 @@ def test_real_mode_full_flags_ok(tmp_path):
 
 def test_real_mode_requires_organism(tmp_path):
     r = _run(tmp_path, "--study-id", "T", "--layer", "protein", "--execution-mode", "real",
-             "--ms-enrichment", "none", "--ms-time-unit", "minutes", "--dry-run")
+             "--skip-phases", "1,2", "--ms-enrichment", "none", "--ms-time-unit", "minutes",
+             "--dry-run")
     assert r.returncode != 0
     assert "--organism" in r.stderr
+
+
+@pytest.mark.parametrize("skip", ["", "1", "2"])
+def test_real_mode_refuses_placeholder_phases_1_and_2(tmp_path, skip):
+    # Phase 1 gives downloaded files an invented TNF design and phase 2 always
+    # runs "-profile docker,test", so a real run must skip both.
+    extra = ("--skip-phases", skip) if skip else ()
+    r = _run(tmp_path, "--study-id", "T", "--layer", "protein", *REAL,
+             "--ms-time-unit", "minutes", *extra, "--dry-run")
+    assert r.returncode == 2, r.stderr
+    assert "phases 1 and 2 cannot run with --execution-mode real" in r.stderr
 
 
 def test_real_mode_requires_unenriched_ms(tmp_path):
@@ -121,7 +133,8 @@ def test_ms_enrichment_passed_to_ms_etl(tmp_path):
 
 # ── B1/C1: every documented run_pipeline.sh example runs as written ──
 
-DOCS = [ROOT / "README.md", ROOT / "ChronosForge_Curation_Reference.md"]
+# The legacy README moved to docs/legacy/README.md (it documents run_pipeline.sh).
+DOCS = [ROOT / "docs" / "legacy" / "README.md", ROOT / "ChronosForge_Curation_Reference.md"]
 
 
 def _doc_examples():
@@ -148,7 +161,9 @@ def _doc_examples():
 
 def test_doc_examples_found():
     names = {d for d, _, _ in _doc_examples()}
-    assert names == {"README.md", "ChronosForge_Curation_Reference.md"}
+    # The curation guide no longer documents run_pipeline.sh (it describes study
+    # files); any example it does contain is still executed below.
+    assert "README.md" in names
     # Guard against the extractor silently finding nothing: the README must keep
     # both a dry-run example and a real-mode example (each executed below).
     readme = [c for d, _, c in _doc_examples() if d == "README.md"]

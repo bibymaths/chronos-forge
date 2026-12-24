@@ -1,0 +1,97 @@
+# ChronosForge study file: template.
+#
+# Copy to studies/<id>.toml, where <id> equals the `id` below. Every value is
+# a fact about the dataset or a choice you make. Write down where each fact
+# came from (record, paper, table) in a comment. Nothing here has a silent
+# default: a missing time unit, enrichment, organism or replicate is an error
+# that names the file and the field. Reference: docs/study-file.md.
+# Relative paths are relative to this file's folder.
+
+schema_version = 1
+id = "my_study"                       # a-z, 0-9, _ ; equals the file name
+title = "What was measured, in one line"
+status = "pending"                    # pending | approved | rejected
+# rejection_reason = ""               # required when status = "rejected"
+# curated_by = ""
+
+[organism]
+name = "Homo sapiens"                 # as in the dataset's record
+taxon = 9606                          # NCBI taxon id
+
+[accessions]                          # at least one of these
+pride = []                            # ["PXD000000"]
+geo = []                              # ["GSE000000"]
+sra = []                              # ["SRR0000000"]
+doi = []                              # ["10.0000/example"]
+
+[references]
+# protein_fasta = "refs/uniprot_human.fasta"   # needed to search MS layers
+# genome_fasta = "refs/genome.fa"              # needed for layers.mrna
+# annotation_gtf = "refs/genes.gtf"            # needed for layers.mrna
+
+[run]
+profile = "mamba"                     # Nextflow profile(s); laptop, server or cluster
+work = "../work/my_study"             # Nextflow work folder
+outdir = "../results/my_study"        # every output of this study
+# conda_cache = "/shared/nxf-conda"   # NXF_CONDA_CACHEDIR (default: set by pixi)
+# nextflow_config = ["conf/site.config"]   # institutional configs (not ours)
+# profiles = { quantms = "apptainer" }      # a profile for one pipeline
+
+[pipelines]                           # releases; only those you use
+# fetchngs = "2.0.0"
+# quantms = "1.10.0"
+# quantmsdiann = "v2.3.0"
+# rnaseq = "3.28.0"
+
+[fragpipe]                            # only if a layer uses engine = "fragpipe"
+# executable = "/opt/fragpipe-25.0/bin/fragpipe"   # you install it and accept its licence
+# version = "25.0"
+# workflow_phospho = "/opt/fragpipe-25.0/workflows/LFQ-phospho.workflow"
+# workflow_protein = "/opt/fragpipe-25.0/workflows/LFQ-MBR.workflow"
+# threads = 0
+# ram = 0
+
+[params.fetchngs]                     # extra pipeline parameters (name = value)
+[params.quantms]
+[params.quantmsdiann]
+[params.rnaseq]
+[params.fragpipe]                     # workflow overrides: "<key from the .workflow file>" = "<value>"
+
+[release]                             # only for raw.release(); see docs/step-release.md
+# root = "../store/results"           # a folder named "results"
+# ledger_dir = "../store/ledger"      # external digest ledger, outside root
+# project = "MY_PROJECT"              # A-Z, 0-9, _ (3-32 characters)
+# dataset = "PXD000000"
+# analysis = "MY_ANALYSIS"
+# version = "v1.0.0"                  # a released version is never reused
+
+# One table per layer. Phospho-enriched and unenriched runs are separate layers.
+[layers.phospho]
+design = "my_study/phospho.sdrf.tsv"  # SDRF: one row per raw file
+time_unit = "min"                     # s | min | h ; d is converted to h
+engine = "fragpipe"                   # fragpipe | quantms (DDA) | quantmsdiann (DIA)
+raw_dir = "../raw/my_study/phospho"
+acquisition = "DDA"                   # DDA | DIA
+label = "label free"                  # as in the SDRF comment[label]
+enrichment = "phospho"                # phospho layer: phospho ; protein layer: none
+condition_columns = ["characteristics[cell line]", "characteristics[compound]"]
+time_column = "factor value[time]"
+# replicate_column = "characteristics[biological replicate]"
+# tech_replicate_column = "comment[technical replicate]"
+# exclude = { "run_stem" = "why it is left out" }
+
+[layers.mrna]
+design = "my_study/mrna_samplesheet.csv"   # sample,condition,replicate,time,strandedness,fastq_1,fastq_2 (or run_accession)
+time_unit = "h"
+engine = "rnaseq"
+raw_dir = "../raw/my_study/fastq"
+
+# A table somebody already produced, used instead of a pipeline: raw.adopt("phospho", file)
+# [adopt.phospho]
+# file = "../raw/my_study/adopted/combined_site_STY_79.9663.tsv"
+# source = "PRIDE PXD000000, file combined_site_STY_79.9663.tsv"
+# url = "https://ftp.pride.ebi.ac.uk/..."
+# tool = "FragPipe"
+# tool_version = "22.0"
+# design = "my_study/adopted_design.csv"   # sample,condition,replicate,time,time_unit
+# sha256 = ""

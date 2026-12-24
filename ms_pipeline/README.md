@@ -1,5 +1,13 @@
 # ms_pipeline — Mass Spectrometry Pipeline (Phase 2)
 
+> **Legacy, known broken (2026-12-24).** `MSSTATS_FORMAT` and `MSSTATS_COMPARE`
+> run in `rocker/tidyverse:4.3`, which does not install MSstats or
+> MSstatsConvert, so a real run fails at the MSstats step; only `-stub-run`
+> works. `run_pipeline.sh` runs this pipeline only with `-profile docker,test`
+> (placeholder inputs) and refuses to do so in real mode. This folder is retired
+> in favour of quantms/quantmsdiann/FragPipe driven by the `chronosforge`
+> package (see `docs/DESIGN.md`).
+
 DSL2 Nextflow pipeline that converts raw mass spectrometry files to
 fold-change matrices via ProteoWizard → MaxQuant → MSstats.
 
@@ -75,10 +83,10 @@ nextflow run ms_pipeline/main.nf -profile docker,test
 ### Example
 ```bash
 export PROJECT_ROOT=/scratch/myproject
-export RAW_DIR=${PROJECT_ROOT}/hpc_storage/raw_archive/PXD028735/DATASET001
+export RAW_DIR=${PROJECT_ROOT}/hpc_storage/raw_archive/STUDY001/DATASET001
 export REFERENCES_DIR=${PROJECT_ROOT}/hpc_storage/references
-export RESULTS_DIR=${PROJECT_ROOT}/hpc_storage/results/PXD028735/DATASET001/ANALYSIS001/v1.0.0
-export CONFIG_DIR=${PROJECT_ROOT}/hpc_storage/configs/PXD028735/DATASET001
+export RESULTS_DIR=${PROJECT_ROOT}/hpc_storage/results/STUDY001/DATASET001/ANALYSIS001/v1.0.0
+export CONFIG_DIR=${PROJECT_ROOT}/hpc_storage/configs/STUDY001/DATASET001
 
 nextflow run ${PROJECT_ROOT}/ms_pipeline/main.nf \
     -profile docker \

@@ -1,0 +1,93 @@
+# Pilot study: TrkA (NTRK1) signalling after NGF in SH-SY5Y cells, a subset of
+# PRIDE PXD054441 (Maher et al. 2024, Sci Data, doi:10.1038/s41597-024-03965-y).
+#
+# Facts and their sources: docs/checked.md ("PXD054441"). How the designs were
+# built and which values are not confirmed: docs/PILOT.md.
+# Route 1 (first): raw.adopt() on the authors' FragPipe tables.
+# Route 2: FragPipe headless on the 48 raw files of the subset.
+# Nothing here has been downloaded or run.
+
+schema_version = 1
+id = "trk_neuroblastoma"
+title = "TrkA (NTRK1) phospho and total proteome after NGF, SH-SY5Y/NTRK1, 0-24 h (PXD054441 subset)"
+status = "pending"                    # a person sets "approved" after reviewing docs/PILOT.md
+curated_by = "prepared by ChronosForge, 2026-12-24; not yet reviewed by a person"
+
+[organism]
+name = "Homo sapiens"                 # PRIDE PXD054441 record
+taxon = 9606
+
+[accessions]
+pride = ["PXD054441"]
+doi = ["10.1038/s41597-024-03965-y"]
+
+[references]
+# The authors searched "Homo sapiens UniProt Swiss-Prot (reviewed)"; the
+# release is not stated. Put the FASTA you choose here (with decoys and
+# contaminants as your FragPipe workflow expects) and record its release.
+protein_fasta = "../runs/refs/uniprot_human_swissprot.fasta"
+
+[run]
+profile = "mamba"                     # no container engine on this server
+work = "../runs/trk_neuroblastoma/work"
+outdir = "../runs/trk_neuroblastoma"
+
+[pipelines]                           # none: FragPipe is not a Nextflow pipeline
+
+[fragpipe]
+# Install FragPipe yourself and accept its licences (fragpipe.info); set
+# FRAGPIPE_HOME to the installation folder. ChronosForge never downloads it.
+executable = "$FRAGPIPE_HOME/bin/fragpipe"
+version = "25.0"                      # the version you install; 25.0 was the latest on 2026-12-24
+workflow_phospho = "$FRAGPIPE_HOME/workflows/LFQ-phospho.workflow"
+workflow_protein = "$FRAGPIPE_HOME/workflows/LFQ-MBR.workflow"
+threads = 0                           # FragPipe chooses
+ram = 0                               # FragPipe chooses; timsTOF data likely needs 24 GB or more
+
+[params.fragpipe]
+
+[layers.phospho]
+design = "trk_neuroblastoma/phospho.sdrf.tsv"   # 24 runs, from Table S2 (make_designs.py)
+time_unit = "min"
+engine = "fragpipe"
+raw_dir = "../runs/trk_neuroblastoma/raw/phospho"
+acquisition = "DDA"                   # DDA-PASEF, timsTOF Pro (paper, Methods)
+label = "label free"
+enrichment = "phospho"                # TiO2 (paper, Methods)
+condition_columns = ["characteristics[cell line]", "characteristics[compound]"]
+time_column = "factor value[time]"
+
+[layers.protein]
+design = "trk_neuroblastoma/protein.sdrf.tsv"   # 24 runs, from Table S1
+time_unit = "min"
+engine = "fragpipe"
+raw_dir = "../runs/trk_neuroblastoma/raw/protein"
+acquisition = "DDA"
+label = "label free"
+enrichment = "none"                   # the 10 % of each digest kept for the total proteome
+condition_columns = ["characteristics[cell line]", "characteristics[compound]"]
+time_column = "factor value[time]"
+
+[adopt.phospho]
+file = "../runs/trk_neuroblastoma/adopted/STY_79.9663.tsv"
+source = "PRIDE PXD054441 SEARCH file STY_79.9663.tsv; Table S2 names it as the FragPipe output"
+url = "ftp://ftp.pride.ebi.ac.uk/pride/data/archive/2024/08/PXD054441/STY_79.9663.tsv"
+tool = "FragPipe"
+tool_version = "18 or 19.1 (paper: '18/19.1, latest version available at time of search'; not recorded in the file)"
+design = "trk_neuroblastoma/adopted_phospho_design.csv"   # all 220 runs; 196 excluded with a reason
+
+[adopt.protein]
+file = "../runs/trk_neuroblastoma/adopted/Proteome_combined_protein.tsv"
+source = "PRIDE PXD054441 SEARCH file Proteome_combined_protein.tsv"
+url = "ftp://ftp.pride.ebi.ac.uk/pride/data/archive/2024/08/PXD054441/Proteome_combined_protein.tsv"
+tool = "FragPipe"
+tool_version = "18 or 19.1 (paper: '18/19.1, latest version available at time of search'; not recorded in the file)"
+design = "trk_neuroblastoma/adopted_protein_design.csv"   # all 216 runs; 192 excluded with a reason
+
+[release]
+root = "../runs/store/results"
+ledger_dir = "../runs/store/ledger"
+project = "TRK_NEUROBLASTOMA"
+dataset = "PXD054441"
+analysis = "SHSY5Y_NTRK1_NGF"
+version = "v1.0.0"
