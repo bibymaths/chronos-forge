@@ -18,14 +18,19 @@ pixi run fetch studies/<id>.toml "--only adopt --dry-run"
 - **SRA/ENA/GEO (mRNA)**: the `run_accession` values of the sample sheet,
   with nf-core/fetchngs 2.0.0 (`--nf_core_pipeline rnaseq`). `mrna()` reads
   fetchngs' own sample sheet to find the FASTQ files.
-- **Adopted tables**: `adopt.<layer>.url`, with pridepy for PRIDE files, or
-  `curl` for others.
+- **Adopted tables**: `adopt.<layer>.url`, with `curl -fL` on that exact URL.
+  No PRIDE file listing is needed, and that listing can be slow enough for
+  pridepy to time out (it did on 2026-12-24). A PRIDE file is then checked
+  against PRIDE's MD5 list, as below.
 
 **Checksums.** fetchngs checks FTP downloads against the ENA's md5 sums.
-pridepy checks a PRIDE file only when PRIDE gives an MD5. With no MD5 it
-accepts any file that is not empty, so ChronosForge reads PRIDE's file list
-itself. It records how many files have an archive checksum, lists those
-without one, and records its own SHA-256 of every file. PXD054441, for
-example, has no checksum for any file.
+PRIDE keeps the MD5s in a separate list (API v3
+`files/checksum/<accession>`). pridepy's `--checksum-check` saves it as
+`<accession>-checksum.tsv` and checks against it, but lets a file with no MD5
+pass if it is not empty. So ChronosForge checks every downloaded file's MD5
+against the list again itself: a mismatch fails the step, and files with no
+MD5 in the list are named. It also records its own SHA-256 of every file.
+The `checksum` field of PRIDE's `files/all` listing can be empty even when
+the list has every MD5, as for PXD054441.
 
 Downloads land in each layer's `raw_dir`. They are never in git.

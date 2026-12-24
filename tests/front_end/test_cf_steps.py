@@ -265,3 +265,93 @@ def test_missing_inputs_listed(tmp_path: Path):
     install_fake_fragpipe(tmp_path)
     with pytest.raises(Exception, match=r"input\(s\) missing"):
         raw.phospho()
+
+
+# ── archive checksums (PRIDE files/checksum) ─────────────────────────────────
+
+INVENTED_CHECKSUM_TSV = (
+    "File-Name\tFile-MD5Checksum\tFile-Size\n"
+    "INVENTED_a.d.zip\t0123456789abcdef0123456789abcdef\t10\n"
+    "INVENTED_b.d.zip\t\t10\n"
+)
+
+
+def test_parse_pride_checksum_tsv():
+    from chronosforge.engines.fetch import parse_checksum_tsv
+
+    assert parse_checksum_tsv(INVENTED_CHECKSUM_TSV) == {
+        "INVENTED_a.d.zip": "0123456789abcdef0123456789abcdef",
+        "INVENTED_b.d.zip": "",
+    }
+    with pytest.raises(ValueError, match="File-MD5Checksum"):
+        parse_checksum_tsv("name\tmd5\n")
+
+
+def test_verify_md5_counts_every_file(tmp_path: Path):
+    import hashlib
+
+    from chronosforge.engines.fetch import verify_md5
+
+    good, bad, plain = (tmp_path / n for n in ("good.tsv", "bad.tsv", "plain.tsv"))
+    for p in (good, bad, plain):
+        p.write_text(f"INVENTED {p.name}\n")
+    sums = {
+        "good.tsv": hashlib.md5(good.read_bytes()).hexdigest(),
+        "bad.tsv": "0" * 32,
+        "plain.tsv": "",
+    }
+    files = {"good.tsv": good, "bad.tsv": bad, "plain.tsv": plain, "gone.tsv": tmp_path / "gone"}
+    r = verify_md5(files, sums)
+    assert r["md5_verified"] == ["good.tsv"]
+    assert r["md5_mismatch"] == ["bad.tsv"]
+    assert r["files_without_archive_checksum"] == ["plain.tsv"]
+    assert r["files_missing_after_download"] == ["gone.tsv"]
+    assert verify_md5(files, None)["archive_checksums"].startswith("unknown")
+
+
+def test_after_failure_marks_step_failed(tmp_path: Path):
+    """A failed check after the commands (e.g. an MD5 mismatch) fails the step."""
+    raw = Raw(make_study(tmp_path, replace=APPROVED))
+    marker = tmp_path / "marker"
+    plan = fake_plan(raw, tmp_path, 0, marker)
+
+    def after() -> dict:
+        raise StepError("INVENTED: MD5 mismatch for x.tsv")
+
+    plan.after = after
+    with pytest.raises(StepError, match="MD5 mismatch"):
+        raw._execute("phospho", plan, False, False)
+    entry = raw.ledger.entry("phospho")
+    assert entry["status"] == "failed"
+    assert "MD5 mismatch" in entry["error"]
+
+
+def test_adopt_fetch_checks_pride_md5(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
+    import hashlib
+
+    from chronosforge.engines import fetch as fetch_engine
+
+    root = make_study(tmp_path, replace=APPROVED)
+    raw = Raw(root)
+    table = raw.study.adopt["phospho"].file
+    table.parent.mkdir(parents=True, exist_ok=True)
+    table.write_text("INVENTED table\n")
+    right = hashlib.md5(table.read_bytes()).hexdigest()
+
+    monkeypatch.setattr(fetch_engine, "pride_checksums", lambda acc, **k: {table.name: right})
+    raw.fetch("adopt")
+    entry = raw.ledger.entry("fetch:adopt")
+    assert entry["md5_verified"] == [table.name]
+
+    monkeypatch.setattr(fetch_engine, "pride_checksums", lambda acc, **k: {table.name: "0" * 32})
+    with pytest.raises(StepError, match="MD5"):
+        Raw(root, again=True).fetch("adopt")
+
+
+def test_adopt_fetch_uses_the_given_url(tmp_path: Path, capsys: pytest.CaptureFixture[str]):
+    """An exact URL needs no PRIDE file listing: curl fetches it, the MD5 check follows."""
+    Raw(make_study(tmp_path), dry_run=True).fetch("adopt")
+    err = capsys.readouterr().err
+    assert "$ curl -fL --create-dirs -o" in err
+    assert "ftp://ftp.pride.ebi.ac.uk/pride/data/archive/INVENTED/PXD000000/STY_79.9663.tsv" in err
+    assert "pridepy" not in err

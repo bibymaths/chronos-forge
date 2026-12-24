@@ -1,5 +1,11 @@
 # Large raw data files (downloaded by fetch scripts)
 
+# Local copies of third-party files (papers, supplementary tables, the
+# authors' archives) kept under data/ by hand: never in git.
+/data/*.pdf
+/data/*.xlsx
+/data/*.zip
+
 # Nextflow artifacts
 work/
 .nextflow/

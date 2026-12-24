@@ -213,3 +213,22 @@ def test_release_publishes_and_verifies(tmp_path: Path):
     assert verify_published(dest, tmp_path / "ledger") == []
     with pytest.raises(StepError, match="exists"):
         raw.release()  # never overwritten
+
+
+def test_adopt_counts_kept_and_excluded_runs(tmp_path: Path):
+    """Excluded design rows are counted by reason in the record, never dropped silently."""
+    path = make_study(tmp_path, replace=APPROVED)
+    (tmp_path / "design/adopted_design.csv").write_text(
+        "sample,condition,replicate,time,time_unit,exclude\n"
+        "INV_A,INVENTEDLIGAND,1,0,min,\n"
+        "INV_B,OTHER,1,0,min,not in the INVENTED subset\n"
+        "INV_C,OTHER,2,0,min,not in the INVENTED subset\n"
+        "INV_D,OTHER,3,n/a,min,removed by the INVENTED authors\n"
+    )
+    write_site_table(tmp_path / "adopted/STY_79.9663.tsv", ["INV_A", "INV_B", "INV_C", "INV_D"])
+    e = Raw(path).adopt("phospho").ledger.entry("adopt:phospho")
+    assert e["design_kept"] == 1
+    assert e["design_excluded"] == {
+        "not in the INVENTED subset": 2,
+        "removed by the INVENTED authors": 1,
+    }
