@@ -1,4 +1,12 @@
-# ChronosForge
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/assets/brand/wordmark-dark.svg">
+    <img alt="ChronosForge: raw MS and RNA-seq runs in, recorded files out" src="docs/assets/brand/wordmark-light.svg" width="620">
+  </picture>
+</p>
+
+[![ci](https://github.com/bibymaths/chronos-forge/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/bibymaths/chronos-forge/actions/workflows/ci.yml)
+[![licence: MIT](https://img.shields.io/badge/licence-MIT-1f2a44)](LICENSE)
 
 ChronosForge is the raw-data front end of the PhosKinTime ecosystem. It reads
 one study file, runs public pipelines on the study's raw mass-spectrometry and
@@ -132,3 +140,9 @@ pixi lock --check
 
 Live tests are marked `live` and skipped by default. Licence: see
 [LICENSE](LICENSE).
+
+## Citing and contributing
+
+Cite ChronosForge with [CITATION.cff](CITATION.cff) (GitHub's "Cite this repository"), together with the
+pipelines, tools and datasets it ran, whose versions and accessions it records. See
+[CONTRIBUTING.md](CONTRIBUTING.md), [SUPPORT.md](SUPPORT.md) and [SECURITY.md](SECURITY.md).
