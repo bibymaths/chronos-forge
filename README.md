@@ -112,7 +112,7 @@ Read this before using any output for analysis.
 
 Requirements:
 
-- Python ≥ 3.12 with [uv](https://docs.astral.sh/uv/)
+- [pixi](https://pixi.sh) (it provides Python 3.12, Nextflow, Java 17 and mamba)
 - Nextflow (CI uses 26.04.0 with Java 21)
 - nf-test (CI uses 0.9.5)
 - Docker for real pipeline runs; tests need no containers
@@ -121,12 +121,12 @@ Requirements:
 git clone https://github.com/bibymaths/chronos-forge.git
 cd chronos-forge
 
-# Python environment pinned by uv.lock (pip alternative: pip install -r requirements.txt)
-uv sync --locked
+# Environment pinned by pixi.lock (Python 3.12, Nextflow, Java 17, mamba)
+pixi install --locked
 
 # Verify the installation (no real data, no containers needed)
-uv run --locked python -m pytest tests/ -q
-uv run --locked python -m pytest integration_tests/ -q      # needs nextflow on PATH
+pixi run python -m pytest tests/ -q
+pixi run python -m pytest integration_tests/ -q      # needs nextflow on PATH
 nf-test test ms_pipeline/tests/test_ms_pipeline.nf.test     # Nextflow stub runs
 bash run_pipeline.sh --study-id TEST001 --layer protein --dry-run
 ```
@@ -151,7 +151,7 @@ export REFERENCES_DIR=${HPC_STORAGE}/references
 ```
 chronos-forge/
 ├── run_pipeline.sh                  # End-to-end orchestrator (Phases 1–5)
-├── pyproject.toml, uv.lock          # Python 3.12 environment (requirements.txt for pip)
+├── pixi.toml, pixi.lock, pyproject.toml   # pixi environment; chronosforge package
 │
 ├── data/                            # Phase 1
 │   ├── ms/fetch_sample.py           #   retired (exits 2); data/ms holds placeholders
@@ -280,8 +280,8 @@ Matching column names such as `T60` and `T6h` never establish comparability.
 ### 6.1 Phase 1 — data fetching
 
 ```bash
-uv run --locked python data/ms/fetch_sample.py    # refuses to run (see below)
-uv run --locked python data/rna/fetch_sample.py   # refuses to run (see below)
+pixi run python data/ms/fetch_sample.py    # refuses to run (see below)
+pixi run python data/rna/fetch_sample.py   # refuses to run (see below)
 ```
 
 Both fetch scripts are retired and exit with status 2. The MS script used to
@@ -338,7 +338,7 @@ Full parameter reference: [`ms_pipeline/README.md`](ms_pipeline/README.md).
 
 ```bash
 bash rna_pipeline/run_rnaseq.sh --input data/rna/samplesheet.csv --outdir results/rna/rnaseq
-uv run --locked python rna_pipeline/validate_rnaseq_output.py
+pixi run python rna_pipeline/validate_rnaseq_output.py
 bash rna_pipeline/run_diffabundance.sh \
     --input     data/rna/samplesheet.csv \
     --matrix    results/rna/rnaseq/star_salmon/salmon.merged.gene_counts.tsv \
@@ -353,7 +353,7 @@ Both wrappers accept `--profile`, `--dry-run` and `--help`. See
 
 ```bash
 # Protein layer (MSstats protein-level output)
-uv run --locked python etl/clean_to_timeseries.py \
+pixi run python etl/clean_to_timeseries.py \
     --mode ms --study_type protein \
     --input results/ms/fold_changes.csv --baseline T0 \
     --out_prefix results/clean/protein/protein \
@@ -361,14 +361,14 @@ uv run --locked python etl/clean_to_timeseries.py \
     --source-dataset STUDY001 --execution-mode real
 
 # RNA layer (DESeq2 *.deseq2.results.tsv contrasts; Ensembl IDs stay primary)
-uv run --locked python etl/clean_to_timeseries.py \
+pixi run python etl/clean_to_timeseries.py \
     --mode rna \
     --input results/rna/diffabundance/deseq2 --idmap data/idmap/ensembl_to_uniprot.tsv \
     --baseline T0 --out_prefix results/clean/rna/rna \
     --organism "Homo sapiens" --source-dataset STUDY001_RNA --execution-mode real
 
 # Phospho layer (MSstatsPTM output from --phospho_route msstatsptm; always not_validated)
-uv run --locked python etl/clean_to_timeseries.py \
+pixi run python etl/clean_to_timeseries.py \
     --mode phospho_site --estimand unadjusted \
     --input results/phospho/phospho_site_unadjusted.csv --baseline T0 \
     --out_prefix results/clean/phospho/phospho --time-unit minutes \
@@ -416,13 +416,13 @@ For phospho input, the ETL also:
 
 ```bash
 # Write or upload one layer
-uv run --locked python etl/db_write.py \
+pixi run python etl/db_write.py \
     --lfc_matrix  results/clean/protein/protein_logFC_matrix.csv \
     --padj_matrix results/clean/protein/protein_padj_matrix.csv \
     --study_id STUDY001 --layer protein --outdir results/db_local
 
 # Assemble a study from one, two or three layer directories
-uv run --locked python apps/api/scripts/ingest_study.py \
+pixi run python apps/api/scripts/ingest_study.py \
     --study_id STUDY001 \
     --protein-dir results/clean/protein \
     --rna-dir     results/clean/rna \
@@ -513,7 +513,7 @@ modified. Read them with `apps.api.contracts.legacy.read_v1_study`, or write a
 **new** v2 copy:
 
 ```bash
-uv run --locked python -m apps.api.contracts.legacy \
+pixi run python -m apps.api.contracts.legacy \
     --src      studies/OLD_STUDY \
     --outdir   studies_v2 \
     --assert-protein-level \
@@ -575,19 +575,19 @@ every file, including `study.json`, `layer.json`, `feature_metadata.tsv` and
 ### 9.3 Create, register, manifest, validate
 
 ```bash
-uv run --locked python hpc_storage/scripts/create_project_structure.py \
+pixi run python hpc_storage/scripts/create_project_structure.py \
     --project STUDY001 --dataset DATASET001 --analysis ANALYSIS001 --version v1.0.0 \
     --base-dir hpc_storage            # add --dry-run to preview
 
-uv run --locked python hpc_storage/scripts/register_dataset.py \
+pixi run python hpc_storage/scripts/register_dataset.py \
     --dataset-id DATASET001 --project-id STUDY001 --sample-id HeLa_T0_rep1 \
     --condition T0 --replicate 1 --raw-file "${RAW_DIR}/STUDY001/DATASET001/file.raw"
 
 A=hpc_storage/results/STUDY001/DATASET001/ANALYSIS001/v1.0.0
-uv run --locked python hpc_storage/scripts/generate_manifest.py --analysis-dir "$A"
+pixi run python hpc_storage/scripts/generate_manifest.py --analysis-dir "$A"
 sha256sum --check "$A/checksums.sha256"
-uv run --locked python hpc_storage/scripts/validate_results_tree.py --results-root "$A"
-uv run --locked python hpc_storage/scripts/collect_provenance.py \
+pixi run python hpc_storage/scripts/validate_results_tree.py --results-root "$A"
+pixi run python hpc_storage/scripts/collect_provenance.py \
     --project-dir hpc_storage/results/STUDY001 --output hpc_storage/results/STUDY001/project_index.json
 ```
 
@@ -603,9 +603,9 @@ uv run --locked python hpc_storage/scripts/collect_provenance.py \
 `verify` re-checks a published release against its ledger.
 
 ```bash
-uv run --locked python hpc_storage/scripts/finalize_release.py publish \
+pixi run python hpc_storage/scripts/finalize_release.py publish \
     --source <staged analysis dir> --destination <release dir> --ledger-dir <ledger dir>
-uv run --locked python hpc_storage/scripts/finalize_release.py verify \
+pixi run python hpc_storage/scripts/finalize_release.py verify \
     --destination <release dir> --ledger-dir <ledger dir>
 ```
 
@@ -619,8 +619,8 @@ into a new version. Details:
 
 | Suite | Command | What it covers |
 |-------|---------|----------------|
-| Unit | `uv run --locked python -m pytest tests/ -q` | Contracts, ETL, assembler, `db_write` local/HTTP parity (mocked), legacy converter, phosphosite keys, `run_pipeline.sh` gates and documented examples, HPC storage/finalization, R contrast check |
-| Integration | `uv run --locked python -m pytest integration_tests/ -v` | Nextflow stub → ETL → db_write/assembler, three-layer study from stubs, HPC release manifest and tamper detection |
+| Unit | `pixi run python -m pytest tests/ -q` | Contracts, ETL, assembler, `db_write` local/HTTP parity (mocked), legacy converter, phosphosite keys, `run_pipeline.sh` gates and documented examples, HPC storage/finalization, R contrast check |
+| Integration | `pixi run python -m pytest integration_tests/ -v` | Nextflow stub → ETL → db_write/assembler, three-layer study from stubs, HPC release manifest and tamper detection |
 | Nextflow | `nf-test test ms_pipeline/tests/test_ms_pipeline.nf.test` | MS pipeline orchestration with stubs, incl. the MSstatsPTM route and invalid-parameter failures |
 | RNA wrappers | `bash rna_pipeline/run_rnaseq.sh --dry-run` and `bash rna_pipeline/run_diffabundance.sh --dry-run` | Command construction only |
 | R syntax | `Rscript -e 'for (f in Sys.glob("ms_pipeline/bin/*.R")) invisible(parse(file=f))'` | Parse check (MSstats/MSstatsPTM need not be installed) |
@@ -649,8 +649,8 @@ nextflow run ms_pipeline/main.nf -profile test,integration_test -stub-run \
 ### Checklist before curating a real dataset
 
 ```
-[ ] uv run --locked python -m pytest tests/ -q                       passes
-[ ] uv run --locked python -m pytest integration_tests/ -q           passes
+[ ] pixi run python -m pytest tests/ -q                       passes
+[ ] pixi run python -m pytest integration_tests/ -q           passes
 [ ] nf-test test ms_pipeline/tests/test_ms_pipeline.nf.test          passes
 [ ] bash run_pipeline.sh --study-id TEST001 --layer protein --dry-run    exits 0
 [ ] bash rna_pipeline/run_rnaseq.sh --dry-run                        exits 0
@@ -679,7 +679,7 @@ grep -n "FAILED\|Error\|Caused by" .nextflow.log | tail -20   # find the failed 
 cat work/<ab>/<hash>/.command.err                              # inspect it
 nextflow run ms_pipeline/main.nf -profile docker -resume ...   # resume with the same params
 
-uv run --locked python -m pytest tests/test_phase4.py -v --tb=long   # verbose Python test output
+pixi run python -m pytest tests/test_phase4.py -v --tb=long   # verbose Python test output
 ```
 
 The Python CLIs (`clean_to_timeseries.py`, `db_write.py`, `ingest_study.py`, and
@@ -697,8 +697,8 @@ contract, input or existing-output errors.
 | Nextflow `work/` cache | `rm -rf work/` | Only after results are published and verified |
 
 ```bash
-uv run --locked python hpc_storage/scripts/cleanup_processing.py --processing-dir hpc_storage/processing --days 14           # dry run
-uv run --locked python hpc_storage/scripts/cleanup_processing.py --processing-dir hpc_storage/processing --days 14 --force   # execute
+pixi run python hpc_storage/scripts/cleanup_processing.py --processing-dir hpc_storage/processing --days 14           # dry run
+pixi run python hpc_storage/scripts/cleanup_processing.py --processing-dir hpc_storage/processing --days 14 --force   # execute
 bash hpc_storage/scripts/cleanup_scratch.sh --processing-dir hpc_storage/processing                                          # dry run
 bash hpc_storage/scripts/cleanup_scratch.sh --processing-dir hpc_storage/processing --force                                  # execute
 ```
@@ -712,7 +712,7 @@ Never delete `raw_archive/`, `results/` or `metadata/`.
 **Validate the setup**
 
 ```bash
-uv run --locked python -m pytest tests/ -q
+pixi run python -m pytest tests/ -q
 bash run_pipeline.sh --study-id TEST001 --layer protein --dry-run
 nextflow config ms_pipeline/main.nf -profile docker
 ```
@@ -720,7 +720,7 @@ nextflow config ms_pipeline/main.nf -profile docker
 **Stage and run one dataset**
 
 ```bash
-uv run --locked python hpc_storage/scripts/create_project_structure.py \
+pixi run python hpc_storage/scripts/create_project_structure.py \
     --project STUDY001 --dataset DATASET001 --analysis ANALYSIS001 --version v1.0.0 --base-dir hpc_storage
 # Phases 1 and 2 only handle placeholders and are refused in real mode; put real
 # MS results in place yourself and skip them.
@@ -739,7 +739,7 @@ bash run_pipeline.sh \
 `--outdir` at it. Never write into an existing version.
 
 ```bash
-uv run --locked python hpc_storage/scripts/create_project_structure.py \
+pixi run python hpc_storage/scripts/create_project_structure.py \
     --project STUDY001 --dataset DATASET001 --analysis ANALYSIS001 --version v1.1.0 --base-dir hpc_storage
 nextflow run ms_pipeline/main.nf -profile docker \
     --raw_dir hpc_storage/raw_archive/STUDY001/DATASET001 \

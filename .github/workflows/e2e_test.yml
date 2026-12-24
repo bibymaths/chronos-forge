@@ -1,5 +1,8 @@
 name: ChronosForge CI
 
+# Offline checks only. No pipeline (Nextflow, FragPipe, nf-test) runs in CI,
+# and no test downloads data.
+
 on:
   push:
   pull_request:
@@ -8,88 +11,23 @@ permissions:
   contents: read
 
 jobs:
-  python-tests:
-    name: Python regression tests
+  checks:
+    name: Lock, tests
     runs-on: ubuntu-latest
-
     steps:
       - uses: actions/checkout@v4
 
-      - name: Set up uv
-        uses: astral-sh/setup-uv@v7
+      - name: Set up pixi (locked)
+        uses: prefix-dev/setup-pixi@v0.11.4
         with:
-          enable-cache: true
+          locked: true
+          cache: true
 
-      - name: Install Python 3.12
-        run: uv python install 3.12
+      - name: pixi.lock is up to date
+        run: pixi lock --check
 
-      - name: Synchronize locked dependencies
-        run: uv sync --locked --python 3.12
+      - name: Offline tests
+        run: pixi run test
 
-      - name: Run Python tests
-        run: uv run --locked python -m pytest tests/ -q
-
-  ms-integration:
-    name: MS Nextflow integration (stub)
-    runs-on: ubuntu-latest
-
-    steps:
-      - uses: actions/checkout@v4
-
-      - name: Install Nextflow
-        uses: nf-core/setup-nextflow@v3
-        with:
-          version: '26.04.0'
-          java-version: '21'
-
-      - name: Install nf-test
-        uses: nf-core/setup-nf-test@v1
-        with:
-          version: '0.9.5'
-
-      - name: Verify synthetic fixtures
-        run: |
-          test -f ms_pipeline/tests/fixtures/ms/file1.raw
-          test -f ms_pipeline/tests/fixtures/ms/file4.raw
-          test -f ms_pipeline/tests/fixtures/ms/human_small.fasta
-
-      - name: Run both MS integration tests
-        run: |
-          nf-test test \
-            ms_pipeline/tests/test_ms_pipeline.nf.test \
-            --ci --verbose
-
-      - name: Set up uv for downstream integration
-        uses: astral-sh/setup-uv@v7
-        with:
-          enable-cache: true
-
-      - name: Install Python 3.12
-        run: uv python install 3.12
-
-      - name: Synchronize locked dependencies
-        run: uv sync --locked --python 3.12
-
-      - name: Test MS to ETL to local ingestion
-        run: |
-          uv run --locked python -m pytest \
-            integration_tests/test_ms_to_ingest.py \
-            -v --tb=short
-
-      - name: RNA QC to ETL to ingestion
-        run: |
-          uv run --locked python -m pytest \
-            integration_tests/test_rna_to_ingest.py \
-            -v --tb=short
-
-      - name: Combined MS and RNA study integration
-        run: |
-          uv run --locked python -m pytest \
-            integration_tests/test_combined_study.py \
-            -v --tb=short
-
-      - name: HPC storage and provenance integration
-        run: |
-          uv run --locked python -m pytest \
-            integration_tests/test_hpc_release.py \
-            -v --tb=short
+      - name: Legacy cross-phase tests
+        run: pixi run test-integration

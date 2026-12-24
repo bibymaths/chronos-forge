@@ -100,12 +100,12 @@
   - `test_study_not_assessed_ok`
   - `test_require_valid_raises_with_problems`
 
-- [ ] **Step 2:** `uv run --locked python -m pytest tests/test_contracts.py -q` → FAIL (ImportError).
+- [ ] **Step 2:** `pixi run python -m pytest tests/test_contracts.py -q` → FAIL (ImportError).
 - [ ] **Step 3: Implement `layers.py` and `validate.py`.**
   - Validators append human-readable strings and never raise.
   - Baseline check: the column `logFC_<baseline.label>` is all exactly 0.0 and `padj_<label>` is all exactly 1.0, and `meta.baseline == BASELINE_POLICY | {"label": ...}`.
   - Placeholder check: string fields equal to `NOT_ESTABLISHED`, starting with `REQUIRED_`, empty `source_dataset`, or `time_unit=="unknown"`, when `execution_mode=="real"`.
-- [ ] **Step 4:** Rerun → PASS. Then `uv run --locked python -m pytest tests/ -q` → baseline count + new tests, 0 failures.
+- [ ] **Step 4:** Rerun → PASS. Then `pixi run python -m pytest tests/ -q` → baseline count + new tests, 0 failures.
 - [ ] **Step 5: Commit** `feat(contracts): add versioned layer/study metadata and validators`.
 
 ### Task 2: Phosphosite key parsing
@@ -137,7 +137,7 @@
     - `"NOTANACC_S5"` → `"accession"`
     - `"Q04206"` → `"no site"`
     - `"Q04206_S15_S15"` → `"duplicate site"`
-- [ ] **Step 2:** `uv run --locked python -m pytest tests/test_phosphosite.py -q` → FAIL.
+- [ ] **Step 2:** `pixi run python -m pytest tests/test_phosphosite.py -q` → FAIL.
 - [ ] **Step 3: Implement.** Split on `_`. The first token is the accession (with optional `-iso`). The rest must match `^([STY])(\d+)$` after an initial `^([A-Z])(\d+)$` capture, so non-STY residues give a `residue` rejection rather than a `position` one.
 - [ ] **Step 4:** Rerun → PASS.
 - [ ] **Step 5: Commit** `feat(contracts): add phosphosite key parsing with explicit rejections`.
@@ -172,7 +172,7 @@
   - `test_find_bundle_none_and_multiple`
   - `test_write_layer_dir_refuses_existing` raises `FileExistsError`.
   - `test_read_rejects_tampered_padj`: write a bundle, edit padj to 2.0, then `read_bundle` raises `ContractError`.
-- [ ] **Step 2:** `uv run --locked python -m pytest tests/test_bundle.py -q` → FAIL.
+- [ ] **Step 2:** `pixi run python -m pytest tests/test_bundle.py -q` → FAIL.
 - [ ] **Step 3:** Implement.
 - [ ] **Step 4:** Rerun → PASS.
 - [ ] **Step 5: Commit** `feat(contracts): add validated layer bundle read/write`.
@@ -242,9 +242,9 @@
   - `test_parse_time_value` (parametrized)
 
   In `integration_tests/test_ms_to_ingest.py`, change only the ETL assertions to read `layer.json` and assert `timepoints==["T0","T60"]` and `execution_mode=="synthetic"`.
-- [ ] **Step 2:** `uv run --locked python -m pytest tests/test_phase4.py -q` → FAIL.
+- [ ] **Step 2:** `pixi run python -m pytest tests/test_phase4.py -q` → FAIL.
 - [ ] **Step 3:** Implement as specified.
-- [ ] **Step 4:** Run `uv run --locked python -m pytest tests/ integration_tests/test_ms_to_ingest.py -q`. Expect PASS: the old `db_write` still reads the new matrices, and its `meta.json` assertions stay unchanged until Task 8.
+- [ ] **Step 4:** Run `pixi run python -m pytest tests/ integration_tests/test_ms_to_ingest.py -q`. Expect PASS: the old `db_write` still reads the new matrices, and its `meta.json` assertions stay unchanged until Task 8.
 - [ ] **Step 5: Commit** `feat(etl): emit validated protein layer bundles without silent aggregation`.
 
 ### Task 5: ETL RNA layer with Ensembl primary IDs
@@ -279,7 +279,7 @@
   - `lfc.loc["ENSG00000109320","logFC_T6h"]==-0.75`
   - `lfc.loc["ENSG_TEST_UNMAPPED","logFC_T6h"]==0.5`
   - `layer.json["time_unit"]=="hours"`
-- [ ] **Step 2:** `uv run --locked python -m pytest tests/test_phase4.py -q` → FAIL.
+- [ ] **Step 2:** `pixi run python -m pytest tests/test_phase4.py -q` → FAIL.
 - [ ] **Step 3:** Implement.
 - [ ] **Step 4:** Rerun the Task 4 command plus `integration_tests/test_rna_to_ingest.py` → PASS.
 - [ ] **Step 5: Commit** `feat(etl): keep Ensembl gene IDs as RNA primary identity with crosswalk metadata`.
@@ -322,9 +322,9 @@
   Integration tests:
   - `test_combined_study.py`: rewrite the expected keys to `protein:`/`rna:` with Ensembl RNA IDs; the CLI uses `--protein-dir`/`--rna-dir`; the hand-built UniProt test builds bundles via `write_bundle`.
   - `test_hpc_release.py`: build bundles with `write_bundle`; call `prepare_study_dir(protein_dir=…, rna_dir=…)`; assert `"protein:P25963"` and `"rna:ENSG00000100906"`. Add assertions that `run_manifest.json` paths include `protein/layer.json` and `protein/feature_metadata.tsv`. Corrupt `protein/layer.json` → `sha256sum --check` fails. Corrupt `rna/feature_metadata.tsv` (separate copy of the release) → fails.
-- [ ] **Step 2:** `uv run --locked python -m pytest tests/test_phase5.py -q` → FAIL.
+- [ ] **Step 2:** `pixi run python -m pytest tests/test_phase5.py -q` → FAIL.
 - [ ] **Step 3:** Implement.
-- [ ] **Step 4:** `uv run --locked python -m pytest tests/ -q && uv run --locked python -m pytest integration_tests/ -q` → PASS.
+- [ ] **Step 4:** `pixi run python -m pytest tests/ -q && pixi run python -m pytest integration_tests/ -q` → PASS.
 - [ ] **Step 5: Commit** `feat(ingest): assemble schema-2.0 studies from protein/phospho/rna bundles; ms_dir now errors`.
 
 ### Task 7: Phospho site ETL
@@ -362,7 +362,7 @@
   - `test_adjusted_requires_global_protein`
   - `test_phospho_always_not_validated`
   - `test_protein_csv_not_accepted_as_phospho`: feeding the MSstats `fold_changes.csv` shape → `ValueError` mentioning the missing `Protein`/`log2FC` columns
-- [ ] **Step 2:** `uv run --locked python -m pytest tests/test_phospho_etl.py -q` → FAIL.
+- [ ] **Step 2:** `pixi run python -m pytest tests/test_phospho_etl.py -q` → FAIL.
 - [ ] **Step 3:** Implement.
 - [ ] **Step 4:** Rerun → PASS. Run the full `tests/` suite → PASS.
 - [ ] **Step 5: Commit** `feat(etl): add site-resolved phospho ETL for MSstatsPTM outputs (unvalidated)`.
@@ -397,9 +397,9 @@
   - Keep the 403 and missing-token tests, adapted.
 
   Integration tests: assert `layer.json` keys (`layer_id`, `timepoints`, `execution_mode`) instead of `meta.json`.
-- [ ] **Step 2:** `uv run --locked python -m pytest tests/test_db_write.py -q` → FAIL.
+- [ ] **Step 2:** `pixi run python -m pytest tests/test_db_write.py -q` → FAIL.
 - [ ] **Step 3:** Implement.
-- [ ] **Step 4:** `uv run --locked python -m pytest tests/ -q && uv run --locked python -m pytest integration_tests/ -q` → PASS.
+- [ ] **Step 4:** `pixi run python -m pytest tests/ -q && pixi run python -m pytest integration_tests/ -q` → PASS.
 - [ ] **Step 5: Commit** `feat(db_write): share validated layer contract between local output and HTTP payload`.
 
 ### Task 9: Legacy v1 reader and v1→v2 converter
@@ -434,7 +434,7 @@
   - `test_uniprot_rna_rejected`
   - `test_dest_exists_refused`
   - `test_converted_is_synthetic_and_cannot_pass_real` (`validate_layer_meta` on a copy with `execution_mode="real"` has problems)
-- [ ] **Step 2:** `uv run --locked python -m pytest tests/test_legacy_migration.py -q` → FAIL.
+- [ ] **Step 2:** `pixi run python -m pytest tests/test_legacy_migration.py -q` → FAIL.
 - [ ] **Step 3:** Implement.
 - [ ] **Step 4:** Rerun → PASS.
 - [ ] **Step 5: Commit** `feat(contracts): add read-only v1 study reader and protein-only v1→v2 converter`.
@@ -479,7 +479,7 @@
   - no feature id is shared between the `protein:` and `phospho:` rows
 - [ ] **Step 2:** `nf-test test ms_pipeline/tests/test_ms_pipeline.nf.test --verbose` → new tests FAIL.
 - [ ] **Step 3:** Implement. Then run `Rscript -e 'invisible(parse(file="ms_pipeline/bin/msstatsptm_compare.R")); invisible(parse(file="ms_pipeline/bin/msstats_format.R"))'` → exit 0.
-- [ ] **Step 4:** Run the nf-test command → 5/5 PASS. `uv run --locked python -m pytest integration_tests/test_combined_study.py -v` → PASS.
+- [ ] **Step 4:** Run the nf-test command → 5/5 PASS. `pixi run python -m pytest integration_tests/test_combined_study.py -v` → PASS.
 - [ ] **Step 5: Commit** `feat(ms_pipeline): add gated MSstatsPTM site-level route (stub-tested, unvalidated)`.
 
 ### Task 11: `run_pipeline.sh` gate and wiring
@@ -509,7 +509,7 @@
   - `test_phospho_layer_hard_error`: returncode 2
   - `test_protein_dry_run_wiring`: `--study-id TEST001 --layer protein --ms-time-unit minutes --dry-run`. Exit 0. stdout contains `ingest_study.py`, `--protein-dir`, `--rna-dir`, `--layer_json`, `--outdir ${ROOT}/results` and `--time-unit minutes`, and does not contain `uniprot_to_ensembl.tsv`.
   - `test_real_mode_requires_ms_time_unit`: real mode without `--ms-time-unit` and phase 4 not skipped → non-zero
-- [ ] **Step 2:** `uv run --locked python -m pytest tests/test_run_pipeline.py -q` → FAIL.
+- [ ] **Step 2:** `pixi run python -m pytest tests/test_run_pipeline.py -q` → FAIL.
 - [ ] **Step 3:** Implement.
 - [ ] **Step 4:** Rerun → PASS. `bash -n run_pipeline.sh` → exit 0.
 - [ ] **Step 5: Commit** `fix(run_pipeline): block protein-as-phospho runs and wire schema-2.0 assembly`.
@@ -531,14 +531,14 @@
 - Also: `--help` text for all three Python CLIs.
 
 - [ ] **Step 1:** `grep -rn -- "--ms_dir\|ms_dir=\|\"ms\":\|ms:P\|meta.json\|prepare_study_dir.py\|ptm:" README.md ms_pipeline/README.md ChronosForge_Curation_Reference.md docs/architecture` → only intentional migration-note hits remain after editing.
-- [ ] **Step 2:** `for s in etl/clean_to_timeseries.py etl/db_write.py apps/api/scripts/ingest_study.py; do uv run --locked python $s --help >/dev/null || echo FAIL $s; done` → no FAIL.
+- [ ] **Step 2:** `for s in etl/clean_to_timeseries.py etl/db_write.py apps/api/scripts/ingest_study.py; do pixi run python $s --help >/dev/null || echo FAIL $s; done` → no FAIL.
 - [ ] **Step 3: Commit** `docs: document study schema 2.0, migration, and phosphosite route status`.
 
 ### Task 13: Full verification and science review
 
 - [ ] **Step 1:** Run each command and record its output:
-  - `uv run --locked python -m pytest tests/ -q`
-  - `uv run --locked python -m pytest integration_tests/ -v --tb=short`
+  - `pixi run python -m pytest tests/ -q`
+  - `pixi run python -m pytest integration_tests/ -v --tb=short`
   - `nf-test test ms_pipeline/tests/test_ms_pipeline.nf.test --verbose`
   - `bash rna_pipeline/run_rnaseq.sh --dry-run`
   - `bash rna_pipeline/run_diffabundance.sh --dry-run`

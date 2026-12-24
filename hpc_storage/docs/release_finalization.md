@@ -23,9 +23,9 @@ regression job already runs `pytest tests/`.
 
 ```bash
 cd ~/git/chronos-forge
-uv run --locked python -m pytest tests/test_finalize_release.py -v --tb=short
-uv run --locked python -m pytest tests/ -q
-uv run --locked python -m pytest integration_tests/test_hpc_release.py -v
+pixi run python -m pytest tests/test_finalize_release.py -v --tb=short
+pixi run python -m pytest tests/ -q
+pixi run python -m pytest integration_tests/test_hpc_release.py -v
 ```
 
 ## Example
@@ -36,12 +36,12 @@ provenance data. It is left unchanged. Destination is an **absent** path on a
 Linux filesystem supporting `renameat2(RENAME_NOREPLACE)`.
 
 ```bash
-uv run --locked python hpc_storage/scripts/finalize_release.py publish \
+pixi run python hpc_storage/scripts/finalize_release.py publish \
   --source /path/to/staging/results/PROJECT001/DATASET001/ANALYSIS001/v0.1.0 \
   --destination /path/to/published/results/PROJECT001/DATASET001/ANALYSIS001/v0.1.0 \
   --ledger-dir /path/to/protected/release_digest_ledger
 
-uv run --locked python hpc_storage/scripts/finalize_release.py verify \
+pixi run python hpc_storage/scripts/finalize_release.py verify \
   --destination /path/to/published/results/PROJECT001/DATASET001/ANALYSIS001/v0.1.0 \
   --ledger-dir /path/to/protected/release_digest_ledger
 ```

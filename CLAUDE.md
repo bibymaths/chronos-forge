@@ -56,7 +56,7 @@ The environment is pixi (`pixi.toml`, `pixi.lock`): Python 3.12, Nextflow, Java 
 pixi run lint
 pixi run typecheck
 pixi run test            # offline; never downloads or runs a pipeline
-pixi run test-legacy     # legacy suites, until they are retired
+pixi run test-integration  # legacy cross-phase suite, until it is retired
 pixi run docs
 pixi lock --check        # pixi.lock is up to date
 git diff --check

@@ -77,8 +77,8 @@ If a migration branch exists already, switch to that branch rather than creating
 ## 6. Validation and handoff
 
 ```bash
-uv run --locked python -m pytest tests/ -q
-uv run --locked python -m pytest integration_tests/ -v --tb=short
+pixi run python -m pytest tests/ -q
+pixi run python -m pytest integration_tests/ -v --tb=short
 nf-test test ms_pipeline/tests/test_ms_pipeline.nf.test --verbose
 git diff --check
 git status --short
