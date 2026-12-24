@@ -10,7 +10,7 @@ work/
 .nextflow.log*
 results/
 test_results/
-studies/
+# studies/ holds study files and their designs (tracked); outputs go to results/.
 
 # Byte-compiled / optimized / DLL files
 __pycache__/

@@ -88,6 +88,68 @@ pg_matrix, SDRF, log and project accession, and no FASTA. `qpxc convert diann`
 these releases there is no parameter that sends the search FASTA into the QPX
 export. ChronosForge reports this; it does not work around it.
 
+### FragPipe (headless)
+
+Read 2026-12-24 at fragpipe.nesvilab.org/docs/tutorial_headless.html,
+tutorial_fragpipe_workflows.html, tutorial_fragpipe_outputs.html,
+tutorial_setup_fragpipe.html and github.com/Nesvilab/FragPipe/releases/latest.
+
+- Latest release: 25.0 (Linux asset `FragPipe-25.0-linux.zip`). Linux needs
+  Java 17 or newer and glibc 2.28 or newer; Python and Mono are no longer
+  required.
+- Command: `<install>/bin/fragpipe --headless --workflow <file> --manifest
+  <file> --workdir <dir>` (all four required; the workdir path must not
+  contain spaces). Optional: `--threads`, `--ram` (GB), `--dry-run` ("prints
+  commands, writes nothing"), `--resume`. `--config-diann` and
+  `--config-python` were removed in 25.0. No `--version` flag is documented.
+- Manifest (`.fp-manifest`): tab-separated; columns path, experiment (may be
+  empty), bioreplicate (whole number or empty), data type (`DDA`, `DDA+`,
+  `DIA`, `DIA-Quant`, `DIA-Lib`, `GPF-DIA`; anything else is read as DDA).
+  Experiment characters other than letters, digits and underscores become
+  underscores. Spaces in paths are not allowed. Whether a header line is
+  allowed is not stated, so ChronosForge writes none.
+- Workflows: text files of `name=value` lines in the installation's
+  `workflows` folder. `LFQ-phospho`: "Default phosphoproteomics workflow with
+  label-free quantification by IonQuant." `LFQ-MBR`: "Closed search followed
+  by label-free quantification with IonQuant, including match-between-runs
+  (MBR)." The database is set with `database.db-path=` (built-in workflows do
+  not set it).
+- Outputs: `fragpipe.workflow` (all settings of the run), `log_<date>_<time>.txt`,
+  `fragpipe-files.fp-manifest`, `combined_protein.tsv`; since 25.0 one
+  `combined_site.tsv` with a `Modification` column instead of one
+  `combined_site_<mod>.tsv` per modification.
+- **ptmcurve does not read FragPipe 25's `combined_site.tsv`**: its FragPipe
+  reader lists `Modification` as a forbidden column ("no real example of it
+  has been tested", `src/ingest/fragpipe.rs` at 95bf877ef6f2). It reads
+  PXD054441's `STY_79.9663.tsv`, on which it was tested.
+- Licence: academic users register at fragpipe.info and accept the University
+  of Michigan Academic License Agreement and the Thermo RawFileReader and
+  Bruker TDF-SDK agreements; commercial use needs a licence from Fragmatics.
+  ChronosForge never downloads FragPipe or accepts a licence; the path comes
+  from the study file.
+- Memory: "very simple analyses may only need 8 GB of RAM, but large or
+  complex analyses, and timsTOF data, will likely need 24 GB or more". Disk:
+  for timsTOF quantification about 60 % of the uncompressed `.d` size, up to
+  250 % if Bruker compression was used.
+
+### fetchngs 2.0.0 outputs and rnaseq 3.28.0 sample sheet
+
+- fetchngs (`docs/output.md`): sequencing data under `ngs/`
+  (`ngs/fastq/*.fastq.gz`, `ngs/fastq/md5/*.md5` "md5 sum for FastQ files
+  downloaded from the ENA", `ngs/samplesheet/samplesheet.csv`); PRIDE data
+  under `proteomics/` (`proteomics/metadata/*.files.json`,
+  `proteomics/files/<id>/`).
+- rnaseq `assets/schema_input.json`: required `sample`, `fastq_1`,
+  `strandedness`; known columns `sample, fastq_1, fastq_2, strandedness,
+  seq_platform, seq_center, genome_bam, transcriptome_bam, percent_mapped`.
+  ChronosForge writes a sample sheet with only these columns.
+
+### pridepy 0.0.16 (the version in pixi.lock)
+
+`pridepy download-files-by-list -a <PXD> -F <list> -o <dir> -p ftp
+--skip-if-downloaded-already --checksum-check` ("Download a subset of files
+from a PRIDE project, given a filename list"), from `pridepy ... --help`.
+
 ## Hand-off targets
 
 | fact | source |
