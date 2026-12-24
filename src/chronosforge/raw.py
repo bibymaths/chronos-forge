@@ -490,7 +490,7 @@ class Raw:
             if lay.engine == "quantmsdiann":
                 notes.append(f"{name}: {quantms_engine.QPX_FASTA_NOTE}")
         produced = {r[0] for r in rows}
-        for name in [*self.study.layers, *self.study.adopt]:
+        for name in dict.fromkeys([*self.study.layers, *self.study.adopt]):
             if name not in produced:
                 notes.append(f"{name}: nothing produced yet")
         table = Table(EXPORT_COLUMNS, rows, notes)

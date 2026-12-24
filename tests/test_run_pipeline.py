@@ -133,7 +133,8 @@ def test_ms_enrichment_passed_to_ms_etl(tmp_path):
 
 # ── B1/C1: every documented run_pipeline.sh example runs as written ──
 
-DOCS = [ROOT / "README.md", ROOT / "ChronosForge_Curation_Reference.md"]
+# The legacy README moved to docs/legacy/README.md (it documents run_pipeline.sh).
+DOCS = [ROOT / "docs" / "legacy" / "README.md", ROOT / "ChronosForge_Curation_Reference.md"]
 
 
 def _doc_examples():

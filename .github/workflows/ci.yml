@@ -1,0 +1,44 @@
+name: ChronosForge CI
+
+# Offline checks only: lint, type check, tests, docs build and lock check.
+# No pipeline (Nextflow, FragPipe, nf-test) runs in CI, and no test downloads
+# data. Live tests (pytest -m live) are skipped by `pixi run test`.
+
+on:
+  push:
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  checks:
+    name: Lock, lint, types, tests, docs
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up pixi (locked)
+        uses: prefix-dev/setup-pixi@v0.11.4  # tag commit d1af373bdf6d
+        with:
+          pixi-version: v0.67.2
+          locked: true
+          cache: true
+
+      - name: pixi.lock is up to date
+        run: pixi lock --check
+
+      - name: Lint (ruff)
+        run: pixi run lint
+
+      - name: Type check (mypy, strict)
+        run: pixi run typecheck
+
+      - name: Offline tests
+        run: pixi run test
+
+      - name: Legacy cross-phase tests
+        run: pixi run test-integration
+
+      - name: Docs build (mkdocs --strict)
+        run: pixi run docs

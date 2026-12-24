@@ -57,9 +57,11 @@ counted, with its reason.
 | layer | what ChronosForge hands over | read by ptmcurve today |
 |---|---|---|
 | phospho, adopted FragPipe 18/19 `<mod>.tsv` or 21–24 `combined_site_<mod>.tsv` | the table as it is, plus a design file | yes |
+| protein, adopted FragPipe `combined_protein.tsv` | the table as it is, plus a design file | no: ptmcurve reads site tables |
 | phospho / protein from quantms or quantmsdiann | the QPX dataset and the SDRF, unconverted | planned (ptmcurve does not read QPX yet) |
-| phospho / protein from FragPipe run here | FragPipe's site and protein tables, plus a design file | yes for the site table |
-| mRNA | a long table from `salmon.merged.gene_tpm.tsv`: log2 TPM, one row per gene × sample | yes (as a long table, `--entity-kind transcript`) |
+| phospho from FragPipe run here | FragPipe's site table, plus a design file | yes for 21–24 `combined_site_<mod>.tsv`; no for FragPipe 25's single `combined_site.tsv` |
+| protein from FragPipe run here | `combined_protein.tsv`, plus a design file | no |
+| mRNA | a long table from `salmon.merged.gene_tpm.tsv`: log2 TPM, one row per gene × sample | yes (ptmcurve long table) |
 
 The design file for `ptmcurve --design` has the columns ptmcurve documents:
 `sample, condition, replicate, time, time_unit`, with `tech_replicate` and
