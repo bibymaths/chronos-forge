@@ -12,7 +12,8 @@ The environment is pixi (`pixi.toml`, `pixi.lock`): Python 3.12, Nextflow, Java 
 - `studies/`: study files (`*.toml`) and their design files. Run outputs never go here.
 - `hpc_storage/scripts/`: manifests, SHA-256 verification, release validation, atomic finalisation, external digest ledger. Keep its tests green.
 - `tests/`: offline tests on invented files marked as invented. Live tests are marked `live` and skipped by default.
-- Legacy (being retired on `feat/retire-legacy`): `ms_pipeline/`, `run_pipeline.sh`, `rna_pipeline/`, `etl/`, `apps/`, `data/`. Their known defects are listed in `docs/checked.md`; do not build on them.
+- `docs/`: one page per step, the study-file reference, `PILOT.md`, `not-validated.md`, `DESIGN.md`, `checked.md`. `examples/my_raw.py` is the seven-line script.
+- Legacy: the old pipeline (`ms_pipeline/`, `run_pipeline.sh`, `rna_pipeline/`, `etl/`, `apps/`, `data/`) was removed; its last state is the tag `v0.1.0-legacy`. Its known defects are listed in `docs/checked.md`; do not restore or build on it.
 
 ## Scientific invariants (non-negotiable)
 
@@ -36,7 +37,7 @@ The environment is pixi (`pixi.toml`, `pixi.lock`): Python 3.12, Nextflow, Java 
 - Phospho-enriched and unenriched runs stay separate. A protein layer never comes from enriched runs.
 - Every command is shown before it runs; the pipeline's own progress output stays visible.
 - Never download a licensed tool (FragPipe, MSFragger, DIA-NN) or accept its licence on the user's behalf; its path comes from the study file.
-- The legacy invariants above that name `ms_pipeline/bin/msstats_format.R`, the schema-2.0 layers or `run_pipeline.sh` apply to the legacy code only.
+- The invariants above that name `ms_pipeline/bin/msstats_format.R`, `db_write.py`, the schema-2.0 layers or `run_pipeline.sh` apply to the legacy code at `v0.1.0-legacy` only; their scientific content (separate assays, no copied values, unique ids, no silent zeros) applies everywhere.
 
 ## Engineering process
 
@@ -56,7 +57,6 @@ The environment is pixi (`pixi.toml`, `pixi.lock`): Python 3.12, Nextflow, Java 
 pixi run lint
 pixi run typecheck
 pixi run test            # offline; never downloads or runs a pipeline
-pixi run test-integration  # legacy cross-phase suite, until it is retired
 pixi run docs
 pixi lock --check        # pixi.lock is up to date
 git diff --check

@@ -47,6 +47,6 @@ columns copied from the community SDRF.
 
 ## The legacy code
 
-The old pipeline (`run_pipeline.sh`, `ms_pipeline/`, `etl/`, `apps/`) has the
-defects listed in [checked.md](checked.md). It is being retired; do not
-build on it.
+The old pipeline (`run_pipeline.sh`, `ms_pipeline/`, `etl/`, `apps/`,
+`data/`) was removed. Its last state is tagged `v0.1.0-legacy`, and
+[checked.md](checked.md) lists its known defects. Nothing here depends on it.

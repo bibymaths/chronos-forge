@@ -53,6 +53,32 @@ def test_parse_time_rejects(label: str):
         parse_time(label, "min")
 
 
+# The label forms of the legacy parser (apps/api/contracts/timepoints.py,
+# removed on feat/retire-legacy): T<number>[h|m|min|d], bare T<number> in the
+# declared unit, never a guessed unit.
+@pytest.mark.parametrize(
+    "label,unit,value,out_unit",
+    [
+        ("T60", "min", 60, "min"),
+        ("T60", "h", 60, "h"),
+        ("T6h", "h", 6, "h"),
+        ("T30m", "min", 30, "min"),
+        ("T30min", "h", 0.5, "h"),
+        ("T2d", "d", 48, "h"),
+        ("T0.5h", "min", 30, "min"),
+    ],
+)
+def test_legacy_label_forms(label: str, unit: str, value: float, out_unit: str):
+    t = parse_time(label, unit)
+    assert (t.value, t.unit) == (value, out_unit)
+
+
+@pytest.mark.parametrize("label", ["T", "Tx", "T6 hours later", "6hours?"])
+def test_legacy_rejects(label: str):
+    with pytest.raises(ValueError):
+        parse_time(label, "min")
+
+
 def test_t60_and_t6h_are_different_times():
     assert parse_time("T60", "min").value != parse_time("T6h", "min").value
 

@@ -117,8 +117,8 @@ science.
   finding and screening datasets.
 - [hpc_storage/README.md](hpc_storage/README.md): the release and provenance
   framework.
-- [docs/legacy/README.md](docs/legacy/README.md): the old pipeline
-  (`run_pipeline.sh`), which is being retired.
+- The old pipeline (`run_pipeline.sh`, `ms_pipeline/`, `etl/`, `apps/`) was
+  removed; its last state is tagged `v0.1.0-legacy`.
 
 ## Development
 

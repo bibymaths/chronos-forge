@@ -1,5 +1,0 @@
-id	Sequence	Proteins	Raw file	Intensity
-1	SYNTHETICPEPK	Q04206	global_synthetic1.raw	100000
-2	SYNTHETICPEPK	Q04206	global_synthetic2.raw	110000
-3	TESTONLYPEPR	P25963	global_synthetic3.raw	90000
-4	TESTONLYPEPR	P25963	global_synthetic4.raw	95000

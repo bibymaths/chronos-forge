@@ -37,8 +37,5 @@ jobs:
       - name: Offline tests
         run: pixi run test
 
-      - name: Legacy cross-phase tests
-        run: pixi run test-integration
-
       - name: Docs build (mkdocs --strict)
         run: pixi run docs

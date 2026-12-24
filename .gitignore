@@ -1,8 +1,4 @@
 # Large raw data files (downloaded by fetch scripts)
-data/ms/*.raw
-data/ms/checksums.json
-data/rna/*.fastq.gz
-data/rna/checksums.json
 
 # Local copies of third-party files (papers, supplementary tables, the
 # authors' archives) kept under data/ by hand: never in git.
@@ -225,11 +221,6 @@ cython_debug/
 marimo/_static/
 marimo/_lsp/
 __marimo__/
-ms_pipeline/tests/fixtures/ms/human_small.fasta
-ms_pipeline/tests/fixtures/ms/file4.raw
-ms_pipeline/tests/fixtures/ms/file3.raw
-ms_pipeline/tests/fixtures/ms/file2.raw
-ms_pipeline/tests/fixtures/ms/file1.raw
 
 # nf-test execution artifacts
 .nf-test/
