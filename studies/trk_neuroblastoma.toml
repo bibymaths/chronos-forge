@@ -3,9 +3,10 @@
 #
 # Facts and their sources: docs/checked.md ("PXD054441"). How the designs were
 # built and which values are not confirmed: docs/PILOT.md.
-# Route 1 (first): raw.adopt() on the authors' FragPipe tables.
-# Route 2: FragPipe headless on the 48 raw files of the subset.
-# Nothing here has been downloaded or run.
+# Route 1 (first): raw.adopt() on the authors' FragPipe tables (run 2026-12-24).
+# Route 2: MaxQuant on the 48 raw files of the subset (not run). FragPipe was
+# the first choice; its academic licence needs an institutional email address,
+# which the owner does not have (docs/PILOT.md).
 
 schema_version = 1
 id = "trk_neuroblastoma"
@@ -23,8 +24,9 @@ doi = ["10.1038/s41597-024-03965-y"]
 
 [references]
 # The authors searched "Homo sapiens UniProt Swiss-Prot (reviewed)"; the
-# release is not stated. Put the FASTA you choose here (with decoys and
-# contaminants as your FragPipe workflow expects) and record its release.
+# release is not stated. Put the FASTA you choose here, without decoys:
+# MaxQuant adds reversed decoys and its contaminants itself (mqpar.xml 2.9.0:
+# decoyMode = revert, includeContaminants = True). Record its release.
 protein_fasta = "../runs/refs/uniprot_human_swissprot.fasta"
 
 [run]
@@ -32,24 +34,22 @@ profile = "mamba"                     # no container engine on this server
 work = "../runs/trk_neuroblastoma/work"
 outdir = "../runs/trk_neuroblastoma"
 
-[pipelines]                           # none: FragPipe is not a Nextflow pipeline
+[pipelines]                           # none: MaxQuant is not a Nextflow pipeline
 
-[fragpipe]
-# Install FragPipe yourself and accept its licences (fragpipe.info); set
-# FRAGPIPE_HOME to the installation folder. ChronosForge never downloads it.
-executable = "$FRAGPIPE_HOME/bin/fragpipe"
-version = "25.0"                      # the version you install; 25.0 was the latest on 2026-12-24
-workflow_phospho = "$FRAGPIPE_HOME/workflows/LFQ-phospho.workflow"
-workflow_protein = "$FRAGPIPE_HOME/workflows/LFQ-MBR.workflow"
-threads = 0                           # FragPipe chooses
-ram = 0                               # FragPipe chooses; timsTOF data likely needs 24 GB or more
+[maxquant]
+# Install MaxQuant yourself and accept its licence (maxquant.org); set
+# MAXQUANT_HOME to the unpacked folder (the one holding bin/MaxQuantCmd.dll).
+# ChronosForge never downloads it. It runs on the .NET 8 runtime from pixi.
+dir = "$MAXQUANT_HOME"
+version = "2.9.0.0"                   # as MaxQuantCmd --version prints it; check() compares
+threads = 8
 
-[params.fragpipe]
+[params.maxquant]                     # none: MaxQuant 2.9.0's own TIMS-DDA defaults
 
 [layers.phospho]
 design = "trk_neuroblastoma/phospho.sdrf.tsv"   # 24 runs, from Table S2 (make_designs.py)
 time_unit = "min"
-engine = "fragpipe"
+engine = "maxquant"
 raw_dir = "../runs/trk_neuroblastoma/raw/phospho"
 acquisition = "DDA"                   # DDA-PASEF, timsTOF Pro (paper, Methods)
 label = "label free"
@@ -60,7 +60,7 @@ time_column = "factor value[time]"
 [layers.protein]
 design = "trk_neuroblastoma/protein.sdrf.tsv"   # 24 runs, from Table S1
 time_unit = "min"
-engine = "fragpipe"
+engine = "maxquant"
 raw_dir = "../runs/trk_neuroblastoma/raw/protein"
 acquisition = "DDA"
 label = "label free"

@@ -35,6 +35,41 @@ Zipped Bruker folders (`*.d.zip`) are unpacked next to the zips first, with
 FragPipe 25 writes one `combined_site.tsv`, which ptmcurve does not read yet;
 FragPipe 21–24 wrote `combined_site_<mod>.tsv`, which it reads.
 
+## MaxQuant (DDA, Bruker `.d` or Thermo `.raw`)
+
+`[maxquant] dir` is your unpacked MaxQuant folder (the one holding
+`bin/MaxQuantCmd.dll`); it runs on the .NET 8 runtime that pixi installs.
+Zipped Bruker folders are unpacked as for FragPipe. ChronosForge then, in
+`<outdir>/phospho/maxquant/`:
+
+1. asks MaxQuant for its own default `mqpar.xml`
+   (`MaxQuantCmd.dll --create --LCMSType TD --instrumentType BT` for `.d`,
+   `ST`/`TO` for `.raw`; `--useLFQ --useMBR`);
+2. writes `mqpar_spec.json` and applies it with
+   `python -m chronosforge.engines.mqpar`: one experiment per run, named by
+   the run's sample (it becomes the `Intensity <sample>` column), the
+   threads, `Phospho (STY)` as a variable modification, and any
+   `[params.maxquant]` overrides (each must name exactly one single-value
+   element of `mqpar.xml`);
+3. runs `MaxQuantCmd.dll mqpar.xml --dryrun` (MaxQuant's job table), then
+   `MaxQuantCmd.dll mqpar.xml`.
+
+```
+dotnet <MAXQUANT_HOME>/bin/MaxQuantCmd.dll --create --newMqpar mqpar_base.xml \
+    --LCMSType TD --instrumentType BT --pathFasta <protein_fasta> \
+    --pathRawFileFolder <raw_dir> --useLFQ --useMBR [--numThreads N]
+python -m chronosforge.engines.mqpar mqpar_base.xml mqpar_spec.json mqpar.xml
+dotnet <MAXQUANT_HOME>/bin/MaxQuantCmd.dll mqpar.xml --dryrun
+dotnet <MAXQUANT_HOME>/bin/MaxQuantCmd.dll mqpar.xml
+```
+
+MaxQuant writes `combined/` next to the raw files (`mqpar.xml` has no
+output-folder setting); the step fails if `combined/txt/Phospho (STY)Sites.txt`
+is missing. ptmcurve reads that table (tested by ptmcurve on MaxQuant 1.3.0.5
+and an unrecorded version, not 2.9.0). A sample name containing `___` is
+refused: ptmcurve reads `Intensity <name>___<n>` as a multiplicity column. A
+failed run starts again from MaxQuant's first job.
+
 ## quantms 1.10.0 (DDA) and quantmsdiann v2.3.0 (DIA)
 
 These need a container engine; without one, the plan is shown and marked

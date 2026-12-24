@@ -25,6 +25,14 @@ Read this before using any output of ChronosForge.
   points are unverified:
   - that the last value of a key in the workflow file wins;
   - that each `.d.zip` unpacks to `<run>.d/`.
+- The MaxQuant route was not run on any data. MaxQuant 2.9.0 was started on
+  this server (`--version`, `--create` and `--dryrun` on an invented empty
+  `.d` folder; the `mqpar.xml` edited by ChronosForge passed `--dryrun`).
+  Unverified:
+  - that MaxQuant 2.9.0 reads these timsTOF Pro runs on Linux and the memory,
+    disk and time it needs;
+  - that ptmcurve reads a MaxQuant 2.9.0 `Phospho (STY)Sites.txt`;
+  - the defaults MaxQuant chose for TIMS-DDA (ChronosForge keeps them).
 - Container digests are not collected for container profiles.
 
 ## Hand-off
