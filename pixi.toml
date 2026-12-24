@@ -13,6 +13,8 @@ mamba = "*"
 pridepy = ">=0.0.16"
 # hpc_storage (release) reads and writes YAML.
 pyyaml = ">=6.0"
+# MaxQuant (engine = "maxquant") runs on .NET 8; MaxQuant itself is never installed here.
+dotnet-runtime = "8.*"
 
 [pypi-dependencies]
 chronosforge = { path = ".", editable = true }

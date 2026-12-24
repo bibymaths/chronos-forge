@@ -146,6 +146,11 @@ def pipeline_findings(study: Study, engines: list[str]) -> list[Finding]:
                     f"as a dry run only{tail}",
                 )
             )
+    if "maxquant" in used:
+        out += maxquant_findings(study)
+        version = maxquant_version_finding(study)
+        if version is not None:
+            out.append(version)
     if "fragpipe" in used:
         fp = study.fragpipe
         for name, path in (
@@ -183,6 +188,82 @@ def pipeline_findings(study: Study, engines: list[str]) -> list[Finding]:
                 )
             )
     return out
+
+
+DOTNET_MIN = 8  # MaxQuant 2.9.0 README: ".NET 8.0.302 or higher"
+
+
+def maxquant_findings(study: Study, dotnet_runtimes: str | None = None) -> list[Finding]:
+    """The MaxQuant folder, Bruker's Linux reader, the .NET runtime and the version.
+
+    ``dotnet_runtimes`` is the output of ``dotnet --list-runtimes`` (read here
+    when not given).
+    """
+    mq = study.maxquant
+    out: list[Finding] = []
+    never = "install it yourself (it is never downloaded here, nor its licence accepted)"
+    dll = mq.cmd_dll
+    if mq.dir is None or dll is None:
+        return [Finding(MISSING, "maxquant.dir", f"not set; {never}")]
+    if str(mq.dir).startswith("$"):
+        var = str(mq.dir).split("/")[0]
+        out.append(Finding(MISSING, "maxquant.dir", f"{var} is not set; point it to MaxQuant"))
+    elif not dll.is_file():
+        out.append(Finding(MISSING, "maxquant.dir", f"{dll} not found; {never}"))
+    else:
+        out.append(Finding(OK, "maxquant.dir", str(mq.dir)))
+        if (mq.dir / "bin" / "libtimsdata.so").is_file():
+            out.append(Finding(OK, "maxquant Bruker reader", "bin/libtimsdata.so present"))
+        else:
+            out.append(
+                Finding(
+                    WARN, "maxquant Bruker reader", "bin/libtimsdata.so missing: no .d on Linux"
+                )
+            )
+    if dotnet_runtimes is None:
+        code, dotnet_runtimes = capture(["dotnet", "--list-runtimes"])
+        if code != 0:
+            dotnet_runtimes = ""
+    versions = [
+        _version(m.group(1))
+        for m in re.finditer(r"Microsoft\.NETCore\.App (\d+\.\d+\.\d+)", dotnet_runtimes)
+    ]
+    have = [v for v in versions if v and v[0] >= DOTNET_MIN]
+    if have:
+        out.append(Finding(OK, "dotnet", "Microsoft.NETCore.App " + ".".join(map(str, max(have)))))
+    else:
+        out.append(
+            Finding(
+                MISSING,
+                "dotnet",
+                f"no .NET {DOTNET_MIN} runtime found; MaxQuant needs it "
+                "(pixi install brings dotnet-runtime 8 from conda-forge)",
+            )
+        )
+    return out
+
+
+def maxquant_version_finding(study: Study) -> Finding | None:
+    """Compare ``MaxQuantCmd --version`` with ``[maxquant] version``."""
+    mq = study.maxquant
+    dll = mq.cmd_dll
+    if dll is None or not dll.is_file() or shutil.which("dotnet") is None:
+        return None
+    # MaxQuantCmd 2.9.0 prints "MaxQuantCmd 2.9.0.0" for --version but exits
+    # non-zero, so the printed text is what counts.
+    _, text = capture(["dotnet", str(dll), "--version"])
+    m = re.search(r"MaxQuantCmd (\d+(?:\.\d+)+)", text)
+    if not m:
+        return Finding(
+            WARN, "maxquant.version", f"could not read MaxQuantCmd --version: {text[:200]}"
+        )
+    if m.group(1) != mq.version:
+        return Finding(
+            MISSING,
+            "maxquant.version",
+            f"the study file says {mq.version!r}, MaxQuantCmd says {m.group(1)!r}",
+        )
+    return Finding(OK, "maxquant.version", m.group(1))
 
 
 def _existing_parent(p: Path) -> Path:

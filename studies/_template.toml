@@ -51,11 +51,17 @@ outdir = "../results/my_study"        # every output of this study
 # threads = 0
 # ram = 0
 
+[maxquant]                            # only if a layer uses engine = "maxquant"
+# dir = "/opt/MaxQuant_v.2.9.0"       # the unpacked folder with bin/MaxQuantCmd.dll; you install it and accept its licence
+# version = "2.9.0.0"                 # as MaxQuantCmd --version prints it; check() compares
+# threads = 0                         # numThreads in mqpar.xml (0: MaxQuant's default)
+
 [params.fetchngs]                     # extra pipeline parameters (name = value)
 [params.quantms]
 [params.quantmsdiann]
 [params.rnaseq]
 [params.fragpipe]                     # workflow overrides: "<key from the .workflow file>" = "<value>"
+[params.maxquant]                     # mqpar.xml overrides: <element> = value; it must name exactly one single-value element
 
 [release]                             # only for raw.release(); see docs/step-release.md
 # root = "../store/results"           # a folder named "results"
@@ -69,7 +75,7 @@ outdir = "../results/my_study"        # every output of this study
 [layers.phospho]
 design = "my_study/phospho.sdrf.tsv"  # SDRF: one row per raw file
 time_unit = "min"                     # s | min | h ; d is converted to h
-engine = "fragpipe"                   # fragpipe | quantms (DDA) | quantmsdiann (DIA)
+engine = "fragpipe"                   # fragpipe | maxquant (DDA) | quantms (DDA) | quantmsdiann (DIA)
 raw_dir = "../raw/my_study/phospho"
 acquisition = "DDA"                   # DDA | DIA
 label = "label free"                  # as in the SDRF comment[label]
