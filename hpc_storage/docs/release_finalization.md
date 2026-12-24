@@ -25,7 +25,7 @@ job already runs `pixi run test`.
 cd ~/git/chronos-forge
 pixi run python -m pytest tests/test_finalize_release.py -v --tb=short
 pixi run python -m pytest tests/ -q
-pixi run python -m pytest integration_tests/test_hpc_release.py -v
+pixi run python -m pytest tests/front_end/test_cf_handoff.py -v -k release   # publish + verify into tmp_path
 ```
 
 ## Example

@@ -107,7 +107,8 @@ sed -i "s/\\\${USER}/${USER}/" "$PROV"
 GIT_COMMIT=$(git -C "$BASE" rev-parse HEAD 2>/dev/null || echo "N/A")
 sed -i "s/git_commit: \"FILL_IN\"/git_commit: \"${GIT_COMMIT}\"/" "$PROV"
 
-# Run the pipeline
+# Run the pipeline (illustrative: ms_pipeline/ was removed, see tag v0.1.0-legacy;
+# ChronosForge now runs the pipelines and writes provenance itself, see docs/step-release.md)
 nextflow run ms_pipeline/main.nf \
     --input "${BASE}/raw_archive/${PROJECT}/${DATASET}/" \
     --outdir "${BASE}/results/${PROJECT}/${DATASET}/${ANALYSIS}/${VERSION}" \
