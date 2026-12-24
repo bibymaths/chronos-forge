@@ -4,6 +4,12 @@ data/ms/checksums.json
 data/rna/*.fastq.gz
 data/rna/checksums.json
 
+# Local copies of third-party files (papers, supplementary tables, the
+# authors' archives) kept under data/ by hand: never in git.
+/data/*.pdf
+/data/*.xlsx
+/data/*.zip
+
 # Nextflow artifacts
 work/
 .nextflow/

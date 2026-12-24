@@ -35,7 +35,7 @@ development server, and the 4.3 tag was not checked separately.
 | title | "Temporal (phospho-)proteomic profiling of neurotrophic receptor tyrosine kinase signalling in neuroblastoma cells" | PRIDE API v3 |
 | organism, instrument | *Homo sapiens*; timsTOF Pro | PRIDE API v3 |
 | files on PRIDE | 444: 439 RAW (`.d.zip`), 4 SEARCH, 1 EXPERIMENTAL DESIGN; 792.07 GB in total | PRIDE API v3 `files/all` |
-| checksums on PRIDE | none: the `checksum` field is empty for all 444 files | PRIDE API v3 `files/all` |
+| checksums on PRIDE | an MD5 for every file: 445 entries, none empty, including all 48 pilot raw files, `STY_79.9663.tsv` (`4c8e8a23dc1fb9febac48f781bf65407`) and `Proteome_combined_protein.tsv` (`30d99fa4c3659a6a663582ee4c3eaa2b`). **Corrected 2026-12-24**: this row first said "none", from the `checksum` field of `files/all`, which is empty; the MD5s are in a separate list | PRIDE API v3 `files/checksum/PXD054441`, 2026-12-24 |
 | SEARCH files | `STY_79.9663.tsv` (84 157 089 B), `Phosphoproteome_combined_modified_peptide.tsv` (310 883 887 B), `Phosphoproteome_combined_protein.tsv` (22 198 055 B), `Proteome_combined_protein.tsv` (29 048 950 B) | PRIDE API v3 |
 | SDRF on PRIDE | `PXD054441_community_annotated.sdrf.tsv`, 439 rows, sha256 `141dc446a483ecc7da04d78a0f241b371eb3e26c20f8162fca3bf66283623771`. **Not usable as a design**: every row, including the Proteome runs, says `enrichment of phosphorylated protein`; `biological replicate` is 1 everywhere; it has no time, cell line, receptor or ligand column | PRIDE FTP |
 | design | 9 cell lines (SH-SY5Y, NBLS, NLF, each × NTRK1/2/3), ligands NGF/BDNF/NT-3 at 100 ng/ml, times 0, 10 min, 45 min and 24 h, 3 biological × 2 technical replicates; 216 proteome + 216 phospho runs; DDA (PASEF) on timsTOF Pro; TiO2 enrichment of 90 % of each digest, 10 % kept for the total proteome | Maher et al. 2024, *Sci Data*, doi:10.1038/s41597-024-03965-y (PMC11467210), Methods and Technical Validation |
@@ -173,10 +173,14 @@ from a PRIDE project, given a filename list"), from `pridepy ... --help`.
   `strandedness` for `--nf_core_pipeline rnaseq`, then the ENA metadata
   (including `run_accession`); FTP downloads are checked against ENA md5 sums
   (`sra_fetch_fastq/main.nf`).
-- pridepy 0.0.16 `download/util.py` `validate_download`: with
-  `--checksum-check` a file is checked against PRIDE's MD5 only when PRIDE has
-  one; otherwise any non-empty file passes. ChronosForge therefore reads
-  PRIDE's file list itself and counts the files without a checksum.
+- pridepy 0.0.16 `download/pride.py` `save_checksum_file`: with
+  `--checksum-check` pridepy fetches PRIDE's checksum list
+  (`/v3/files/checksum/<accession>`, TSV `File-Name, File-MD5Checksum,
+  File-Size`), saves it as `<accession>-checksum.tsv` in the output folder,
+  and checks each file against it; `download/util.py` `validate_download`
+  lets a file with no MD5 in the list pass if it is not empty. ChronosForge
+  checks the MD5s again itself after the download, fails the step on a
+  mismatch, and names the files the list has no MD5 for.
 - From this server, `https://ftp.pride.ebi.ac.uk` refuses connections (port
   443); `ftp://ftp.pride.ebi.ac.uk` works.
 
@@ -208,6 +212,23 @@ from a PRIDE project, given a filename list"), from `pridepy ... --help`.
 | design columns: `sample`, `condition`, `replicate`, `time`, `time_unit`, optional `tech_replicate`, `exclude` | ptmcurve README and `src/design.rs` |
 | ptmcurve's own PXD054441 design encodes 24 h as `1440 min` | ptmcurve `benchmarks/designs/PXD054441_phospho.csv` |
 | `study.data.add(...)` exists | **not found** in phoskintime 11fa3ed5af49, chronosptm e60d13a40a70, ptmweave or phoskintime-core (searched for `data.add(`). The line in `exports()` is the form the owner asked for and is **unverified** |
+
+### PXD054441 checked on 2026-12-24 (route 1 run)
+
+- The paper's first author is Stephanie Maher; Melinda Halasz is the
+  corresponding author (the paper PDF, first page).
+- Supplementary Tables S1 and S2: the owner's local copies have SHA-256
+  `7d7b46d7e63891946da048c462c162b57341e0f45c69f23fd1c89b0618fc46f1` (S1) and
+  `6e88aa910cb3f1195fa367e5b77c8c92f5c0945eef389eb5b7ec16a6918c9931` (S2),
+  the same as `41597_2024_3965_MOESM1_ESM.xlsx` and `MOESM2_ESM.xlsx` from
+  Europe PMC.
+- PRIDE API v3 `files/checksum/PXD054441`: 445 entries, every one with an
+  MD5. `files/all` for the same project answered 60–120 KB in 180 s, twice,
+  so pridepy (30 s read timeout) could not list the project.
+- The owner's archive of the authors' R scripts and R objects (`data.zip`:
+  `phospho.rds`, `Intensities.rds`, `experimental_design*.rds`, preprocessing
+  scripts) is not used. ChronosForge runs no R, and the R objects are the
+  authors' processed data, not the FragPipe tables.
 
 ## This development server
 

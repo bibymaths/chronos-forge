@@ -23,9 +23,10 @@ treated with NGF.
 | protein | 24: `221012kw_SMaherProteomeSYS1..12_S3-*` | `studies/trk_neuroblastoma/protein.sdrf.tsv` | 52,888,370,255 B (52.9 GB) |
 
 Sizes are from the PRIDE file list (API v3, 2026-12-24). The largest single
-file is 3.59 GB. PRIDE gives **no checksum** for any file of this project, so
-`fetch()` records the SHA-256 it computes after download and says that no
-archive checksum existed.
+file is 3.59 GB. PRIDE's checksum list (`files/checksum/PXD054441`) has an
+MD5 for every file of this project, including all 48 pilot runs and both
+tables. `fetch()` checks each download against it, fails on a mismatch, and
+records the SHA-256 too.
 
 ## Two routes, in this order
 
@@ -175,9 +176,33 @@ make this comparison itself. To compare:
 
 - `pixi run check` and dry runs of `fetch`, `adopt`, `phospho`, `protein` and
   `release`: commands and files shown, nothing written.
-- The header lines of `STY_79.9663.tsv` and `Proteome_combined_protein.tsv`
-  (the first 64–128 KB of each, over FTP) were read to check the design's
-  sample names. The tables themselves were not downloaded.
+- **Route 1 was run on 2026-12-24** after the owner set the status to
+  `approved`:
+  - `pixi run fetch studies/trk_neuroblastoma.toml "--only adopt"` downloaded
+    both tables over FTP. The first attempt used pridepy, which got the
+    phospho table but then failed: PRIDE's `files/all` listing answered too
+    slowly (60–120 KB in 180 s) and pridepy timed out. The adopt fetch now
+    uses `curl` on the URL in the study file, and the second attempt
+    completed.
+  - Both MD5s match PRIDE's checksum list: `STY_79.9663.tsv`
+    `4c8e8a23dc1fb9febac48f781bf65407` (84,157,089 B, SHA-256
+    `8f5d8beb7fe6047fbfae5d4449fba3d57db9716e02eef376f45ea553f2d73b68`);
+    `Proteome_combined_protein.tsv` `30d99fa4c3659a6a663582ee4c3eaa2b`
+    (29,048,950 B, SHA-256 `5f843dbe308c…`, full value in the ledger).
+  - `adopt phospho`: 220 design samples, all of them columns of the table;
+    24 kept, 196 excluded with a reason (192 not in the pilot subset, 4 not
+    in Tables S1/S2). The table is marked ready for ptmcurve.
+  - `adopt protein`: 216 design samples, all in the table; 24 kept, 192
+    excluded (191 not in the pilot subset, 1 removed by the authors).
+    ptmcurve does not read protein tables, so it is not marked ready.
+  - `exports`: two rows, phospho "yes" and protein "no".
+  - The values in the tables were not looked at or compared with anything.
+    ptmcurve is not installed here, so `ptmcurve inspect` was not run.
+- The design files were rebuilt from the owner's local copies of Tables S1
+  and S2 (`make_designs.py`, in a scratch folder). Those copies are
+  byte-identical to the Europe PMC files (SHA-256 `7d7b46d7…` for S1 and
+  `6e88aa91…` for S2), and all four design files came out identical to the
+  committed ones.
 - Once, time-limited to 20 minutes: nf-core/fetchngs 2.0.0's own test profile
   as a stub run, `nextflow run nf-core/fetchngs -r 2.0.0 -profile test,mamba
   -stub-run` (2026-12-24). 20 tasks completed and none failed, in 1 min 51 s,
@@ -186,5 +211,4 @@ make this comparison itself. To compare:
   checks that fetchngs starts and wires its steps with `-profile mamba` on
   this server. It downloads no sequencing data and checks nothing about the
   data. It is not part of the pilot.
-- No raw file was downloaded. FragPipe was not run. ptmcurve is not installed
-  on this server, so `ptmcurve inspect` was not run.
+- No raw file was downloaded and FragPipe was not run (route 2).
