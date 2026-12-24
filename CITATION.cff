@@ -7,6 +7,14 @@ authors:
   - family-names: "Mishra"
     given-names: "Abhinav"
     orcid: "https://orcid.org/0009-0005-3179-7408"
+doi: 10.5281/zenodo.25613451
+identifiers:
+  - type: doi
+    value: 10.5281/zenodo.25613451
+    description: "Concept DOI: all versions of ChronosForge, resolves to the latest (Zenodo)"
+  - type: doi
+    value: 10.5281/zenodo.25613452
+    description: "ChronosForge 0.2.0a1 (Zenodo)"
 repository-code: "https://github.com/bibymaths/chronos-forge"
 license: MIT
 version: 0.2.0a1
