@@ -150,6 +150,54 @@ tutorial_setup_fragpipe.html and github.com/Nesvilab/FragPipe/releases/latest.
 --skip-if-downloaded-already --checksum-check` ("Download a subset of files
 from a PRIDE project, given a filename list"), from `pridepy ... --help`.
 
+### More parameters and outputs (read 2026-12-24)
+
+- Every pinned release declares `nextflowVersion = '!>=25.10.4'`
+  (`nextflow.config` of fetchngs 2.0.0, quantms 1.10.0, quantmsdiann v2.3.0,
+  rnaseq 3.28.0).
+- quantms 1.10.0 and quantmsdiann v2.3.0 read `acquisition_method`,
+  `labelling_type`, `enzyme` and `fixed_mods` **only** from the SDRF;
+  `variable_mods` and the mass tolerances come from the SDRF unless given on
+  the command line (`--input` help text).
+- quantms 1.10.0: `root_folder` (default null) and `local_input_type`
+  (default `mzML`; one of `mzML`, `raw`, `d`, `dia`; "Compressed variants
+  (.gz, .tar, .tar.gz, .zip) are supported for 'mzML', 'raw', and 'd'").
+  `onsite_target_modifications` default null; the release's own
+  `conf/tests/test_localize.config` sets `enable_mod_localization = true` and
+  `onsite_target_modifications = "Phospho(S),Phospho(T),Phospho(Y),PhosphoDecoy(A)"`.
+  ChronosForge uses the first three (no decoy).
+- quantmsdiann v2.3.0: `mod_localization` default `'Phospho (S),Phospho (T),Phospho (Y)'`;
+  `local_input_type` default `raw`; `--input` must end in `.sdrf.tsv`.
+- fetchngs 2.0.0 `subworkflows/local/channel_sra_create_csv/main.nf`: the
+  sample sheet is a quoted CSV with `sample, fastq_1, fastq_2`, then
+  `strandedness` for `--nf_core_pipeline rnaseq`, then the ENA metadata
+  (including `run_accession`); FTP downloads are checked against ENA md5 sums
+  (`sra_fetch_fastq/main.nf`).
+- pridepy 0.0.16 `download/util.py` `validate_download`: with
+  `--checksum-check` a file is checked against PRIDE's MD5 only when PRIDE has
+  one; otherwise any non-empty file passes. ChronosForge therefore reads
+  PRIDE's file list itself and counts the files without a checksum.
+- From this server, `https://ftp.pride.ebi.ac.uk` refuses connections (port
+  443); `ftp://ftp.pride.ebi.ac.uk` works.
+
+### PXD054441 table headers (first 64-128 KB of each file over FTP)
+
+- `STY_79.9663.tsv`: 665 columns: `Index, Gene, Protein, Peptide, Best
+  Localization Probability`, then per run `<run> Localization Probability`,
+  `<run> Intensity`, `<run> MaxLFQ Intensity`; 216 phospho runs, named exactly
+  as the PRIDE files without `.d.zip` (for example
+  `220724kw_SMaherSYSyTRK_Phos1_S4-A1_1_10561`).
+- `Proteome_combined_protein.tsv`: 1095 columns; per run `Spectral Count`,
+  `Unique Spectral Count`, `Total Spectral Count`, `Intensity`, `MaxLFQ
+  Intensity` (216 runs each). Run names have `-` replaced by `_` (PRIDE
+  `221012kw_SMaherProteomeSYS1_S3-A1_1_11667` is column
+  `221012kw_SMaherProteomeSYS1_S3_A1_1_11667`), as FragPipe does for
+  experiment names. ptmcurve's own proteome design uses the same `_` names.
+- ptmcurve reads site tables and its long table only; it has no reader for a
+  FragPipe protein table (`src/ingest/fragpipe.rs` at 95bf877ef6f2), so the
+  adopted protein layer is recorded but not read by ptmcurve today.
+- `ptmcurve inspect <file>` takes the input file only (ptmcurve README).
+
 ## Hand-off targets
 
 | fact | source |
