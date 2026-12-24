@@ -16,8 +16,8 @@ The project already has structural validation, manifest generation, file-level S
 ## Install
 
 Copy these two files into the same paths in your ChronosForge clone. No changes to
-`uv.lock` or the existing GitHub Actions workflow are required; its Python
-regression job already runs `pytest tests/`.
+`pixi.lock` or the existing GitHub Actions workflow are required; its test
+job already runs `pixi run test`.
 
 ## Tests
 
