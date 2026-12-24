@@ -16,7 +16,7 @@ jobs:
     name: Lock, lint, types, tests, docs
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
       - name: Set up pixi (locked)
         uses: prefix-dev/setup-pixi@v0.11.4  # tag commit d1af373bdf6d
