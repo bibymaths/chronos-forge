@@ -2,6 +2,12 @@
 """
 Converts MSstats or DESeq2 long-format CSV to wide time series matrix.
 Outputs two CSVs per run: logFC_matrix.csv and padj_matrix.csv.
+
+Legacy. What this produces is not raw data: each column is a group
+comparison, so biological replicates have already been collapsed by MSstats or
+DESeq2, and the baseline column (logFC 0, padj 1) is inserted by this script,
+not measured. ptmcurve and PhosKinTime need per-replicate observations; the
+chronosforge package hands those over instead (see docs/DESIGN.md).
 """
 import argparse
 import subprocess

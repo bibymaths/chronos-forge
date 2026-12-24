@@ -117,7 +117,7 @@ python scripts/cleanup_processing.py --processing-dir processing/ --force
 
 ## Example Paths
 
-**Project**: `PROJECT001` (Timecourse proteomics — HeLa 2024)
+**Project**: `PROJECT001` (an illustrative example: these names do not describe a real dataset)
 
 ```
 # Two datasets from the same project:

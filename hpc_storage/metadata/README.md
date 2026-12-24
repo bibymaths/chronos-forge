@@ -14,6 +14,13 @@ by any tool without a database dependency.
 | `analysis_registry.csv` | One row per completed analysis; links results paths |
 | `job_registry.csv` | One row per scheduler job; enables failure tracing |
 
+## Note on the committed rows
+
+The rows committed in `dataset_registry.csv` (`PROJECT001`, `HeLa_T0_rep1` …)
+do not correspond to any file in this repository, and their origin is not
+recorded. Treat them as format examples, not as a record of real data. They are
+left unchanged because registries are append-only.
+
 ## Update Rules
 
 - Append-only: never delete rows; use the `processing_status` field to mark

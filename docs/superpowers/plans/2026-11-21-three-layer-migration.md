@@ -1,5 +1,7 @@
 # Three-layer study model (protein / phospho / rna) Implementation Plan
 
+> **Correction (2026-12-24).** This plan assumes `data/idmap` maps NFKB2 (ENSG00000077150) and REL (ENSG00000162924) to the same accession Q04864. That pairing was false: Q04864 is REL, NFKB2 is Q00653. The row was removed, and the test now uses invented identifiers (see `data/idmap/README.md`). `TNF_*` labels below are invented test labels, not data from any study.
+
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
 **Goal:** Replace the `ms`/`rna` study assembler with versioned, independently validated `protein`, `phospho` and `rna` layers that share one contract across the ETL, the assembler, `db_write.py` and HPC releases.

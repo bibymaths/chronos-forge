@@ -1,8 +1,14 @@
 #!/usr/bin/env python3
-"""Build Ensembl ↔ UniProt ID mapping via the UniProt REST API.
+"""Legacy, unverified: query the UniProt id-mapping API for a hand-typed gene list.
 
-Uses a hardcoded list of 200 human Ensembl gene IDs relevant to
-TNF/NF-κB signaling (MSigDB HALLMARK_TNFA_SIGNALING_VIA_NFKB geneset).
+The Ensembl gene ids below were typed by hand. They were described as the
+MSigDB HALLMARK_TNFA_SIGNALING_VIA_NFKB gene set; it was never compared with
+any MSigDB release, and it contains duplicates. The
+committed ``*.tsv`` files did not come from this script unedited (they paired
+NFKB2 with Q04864, which is REL); see ``data/idmap/README.md``.
+
+ChronosForge no longer maps identifiers. This script is kept only for the
+legacy ETL and is removed with it.
 """
 
 import csv
@@ -19,7 +25,7 @@ DATA_DIR = Path(__file__).resolve().parent
 
 UNIPROT_API = "https://rest.uniprot.org"
 
-# 200 Ensembl gene IDs from the HALLMARK_TNFA_SIGNALING_VIA_NFKB geneset
+# Hand-typed Ensembl gene ids (unverified; see the module docstring)
 TNF_SIGNALING_ENSEMBL_IDS = [
     "ENSG00000100906",  # NFKBIA
     "ENSG00000077150",  # NFKB2

@@ -1,0 +1,110 @@
+# What was checked, where, and when
+
+Every dataset fact, pipeline parameter and release used by ChronosForge is
+listed here with its source and the date it was read. Anything not listed is
+**unverified**. All checks below were made on **2026-12-24** unless a row says
+otherwise.
+
+## Datasets
+
+| claim in the old repository | what the record says | source |
+|---|---|---|
+| PXD028735 is a TNF phospho time course in HeLa | "A comprehensive LFQ benchmark dataset to validate data analysis pipelines on modern day acquisition strategies in proteomics"; organisms *Candida albicans* (yeast), *Escherichia coli*, *Homo sapiens*; "No PTMs are included in the dataset"; doi:10.1038/s41597-022-01216-6 | PRIDE API v3 `projects/PXD028735` |
+| PXD019127 is HeLa (PhosR benchmark) | organism *Rattus norvegicus* (rat); title "PhosR enables processing and functional analysis of phosphoproteomic data" | PRIDE API v3 `projects/PXD019127` |
+| PXD030304 is MCF10A EGFR/MAPK phospho, TMT | "Pan-cancer proteomic map of 949 human cell lines (ProCan-DepMapSanger)", SWATH DIA, TripleTOF 6600; doi:10.1016/j.ccell.2022.06.010 | PRIDE API v3 `projects/PXD030304` |
+| GSE150318 is the matching RNA-seq time course | "Longitudinal RNA-Seq study of *Nothobranchius furzeri* fin biopsies", taxon *Nothobranchius furzeri*, 228 samples | NCBI E-utilities `esummary db=gds id=200150318` |
+| SRR11614566–SRR11614569 are four runs of GSE150318 | all four are *Balanus glandula* WGS runs of PRJNA628613 / SRP258684 (HiSeq X Ten), unrelated to GSE150318 | ENA portal `filereport result=read_run` |
+| Q04864 is NFKB2 | Q04864 is "Proto-oncogene c-Rel", gene REL; NFKB2 is Q00653 (Ensembl ENSG00000077150) | UniProt REST, release 2026_04 |
+| `data/idmap` was built from UniProt | 19 of 167 rows disagree with UniProt; see `data/idmap/README.md` | UniProt REST, release 2026_04 |
+| `rocker/tidyverse:4.3` runs MSstats | the image is the rocker tidyverse stack; MSstats and MSstatsConvert are Bioconductor packages that it does not install (see the note below) | `ms_pipeline/modules/msstats.nf`; rocker-versioned2 |
+| ingestion posts to chronosptm at `POST /api/v1/studies/{id}/layers/{layer}` | chronosptm `backend/main.py` at e60d13a defines only GET routes (`/health`, `/api/v1/studies`, `/search`, `/visualize`, `/export`, `/records`, `/export/ptmcurve`, `/export/ptmcurve/metadata`, `/studies/{id}/upload`) | github.com/bibymaths/chronosptm @ e60d13a40a70 |
+
+Note on the MSstats image: `ms_pipeline/modules/msstats.nf` runs
+`msstats_format.R` and `msstats_compare.R` in `rocker/tidyverse:4.3`; both
+scripts start with `library(MSstats)` (`msstats_format.R` also loads
+`MSstatsConvert`). rocker-versioned2's `scripts/install_tidyverse.sh` (master
+branch, read 2026-12-24) installs tidyverse, devtools, rmarkdown, BiocManager,
+vroom, gert and database back-ends, and no Bioconductor proteomics package.
+The image itself was not pulled, because containers cannot run on the
+development server, and the 4.3 tag was not checked separately.
+
+## PXD054441 (the pilot)
+
+| fact | value | source |
+|---|---|---|
+| title | "Temporal (phospho-)proteomic profiling of neurotrophic receptor tyrosine kinase signalling in neuroblastoma cells" | PRIDE API v3 |
+| organism, instrument | *Homo sapiens*; timsTOF Pro | PRIDE API v3 |
+| files on PRIDE | 444: 439 RAW (`.d.zip`), 4 SEARCH, 1 EXPERIMENTAL DESIGN; 792.07 GB in total | PRIDE API v3 `files/all` |
+| checksums on PRIDE | none: the `checksum` field is empty for all 444 files | PRIDE API v3 `files/all` |
+| SEARCH files | `STY_79.9663.tsv` (84 157 089 B), `Phosphoproteome_combined_modified_peptide.tsv` (310 883 887 B), `Phosphoproteome_combined_protein.tsv` (22 198 055 B), `Proteome_combined_protein.tsv` (29 048 950 B) | PRIDE API v3 |
+| SDRF on PRIDE | `PXD054441_community_annotated.sdrf.tsv`, 439 rows, sha256 `141dc446a483ecc7da04d78a0f241b371eb3e26c20f8162fca3bf66283623771`. **Not usable as a design**: every row, including the Proteome runs, says `enrichment of phosphorylated protein`; `biological replicate` is 1 everywhere; it has no time, cell line, receptor or ligand column | PRIDE FTP |
+| design | 9 cell lines (SH-SY5Y, NBLS, NLF, each × NTRK1/2/3), ligands NGF/BDNF/NT-3 at 100 ng/ml, times 0, 10 min, 45 min and 24 h, 3 biological × 2 technical replicates; 216 proteome + 216 phospho runs; DDA (PASEF) on timsTOF Pro; TiO2 enrichment of 90 % of each digest, 10 % kept for the total proteome | Maher et al. 2024, *Sci Data*, doi:10.1038/s41597-024-03965-y (PMC11467210), Methods and Technical Validation |
+| file → condition map | Supplementary Tables S1 (proteome) and S2 (phospho); all 432 names match a PRIDE file after removing spaces and asterisks | Europe PMC `PMC11467210/supplementaryFiles` |
+| PRIDE files not in S1/S2 | 7 NLF phospho runs: `NLfTRK_Phos1_S3-A1_1_10706`, `NLfTRK_Phos1_S3-A2_1_10729`, `NLfTRK_Phos1_S4-A1_1_10705`, `NLfTRK_Phos13_S3-A1_1_10730`, `NLfTRK_Phos13_S3-A1_1_10731`, `NLfTRK_Phos13_S3-A2_1_10733`, `NLfTRK_Phos13w_S3-A1_1_10732` | PRIDE file list vs S2 |
+| removed by the authors | `221012kw_SMaherProteomeNLF2_S1-A3_1_11597` (asterisk in S1; 650 proteins) | paper, Usage Notes |
+| search | FragPipe "18/19.1, latest version available at time of search", MSFragger, Homo sapiens UniProt Swiss-Prot (reviewed); database release not stated | paper, Methods |
+| localisation | "localisation probability > 0.75" for the 16,744 quantified sites | paper, Technical Validation |
+
+## Pipeline releases
+
+| pipeline | release | tag commit | conda / mamba profile |
+|---|---|---|---|
+| nf-core/fetchngs | 2.0.0 | a41a9e370a3731188c713ac1a374ea10084f2491 | yes / yes |
+| bigbio/quantms | 1.10.0 | 6a721f07e35d5a7892aea23d93914e125de1392a | **no** (docker, singularity, podman, apptainer only) |
+| bigbio/quantmsdiann | v2.3.0 (the tag has a `v`; `2.3.0` does not exist) | b920876b7f6c68273f4fc9db0f1db4ceda5d3e51 | **no** (docker, singularity, podman, apptainer only) |
+| nf-core/rnaseq | 3.28.0 | f24c6c0e9469d04975d87c3a8bf9020800978782 | yes / yes |
+
+Source: GitHub `git/ref/tags/<tag>`, and each release's `nextflow.config`.
+
+### Parameters used (from each release's `nextflow_schema.json`)
+
+- **fetchngs 2.0.0**: `--input` "File containing SRA/ENA/GEO/DDBJ or PRIDE
+  (PXD) identifiers one per line"; `--proteomics_file_categories` (default
+  `RAW`); `--download_method` (`aspera`, `aws`, `fastq-dl`, `ftp`, `sratools`;
+  default `ftp`); `--nf_core_pipeline rnaseq`. It takes whole projects only:
+  there is no parameter for a subset of a PRIDE project's files.
+- **quantms 1.10.0**: `--input` (SDRF), `--database`, `--variable_mods`
+  (default `Oxidation (M)`), `--enable_mod_localization` (off by default),
+  `--onsite_algorithm` (default `lucxor`), `--search_engines` (default
+  `comet`). DDA outputs: `qpx/` (published by default) and
+  `quant_tables/*_msstats_in.csv` (`docs/output.md`). DIA has moved to
+  quantmsdiann.
+- **quantmsdiann v2.3.0**: `--input` (must be `.sdrf.tsv`), `--database`,
+  `--variable_mods`, `--enable_mod_localization`, `--mod_localization`,
+  `--enable_qpx_export` (off by default; "Requires --project_accession"),
+  `--project_accession`.
+- **nf-core/rnaseq 3.28.0**: `--input`, `--fasta`, `--gtf`, `--aligner`
+  (default `star_salmon`), `--gtf_extra_attributes` (default `gene_name`).
+  `salmon.merged.gene_tpm.tsv` is written by `tximeta/tximport` as
+  `gene_id`, `gene_name`, then one column per sample, tab-separated, unquoted
+  (`templates/tximport.r`, `build_table` uses `rowData[,1:2]`).
+
+### The search FASTA does not reach QPX in quantmsdiann v2.3.0
+
+`modules/bigbio/qpx/diann/main.nf` (QPX_DIANN) takes the DIA-NN report,
+pg_matrix, SDRF, log and project accession, and no FASTA. `qpxc convert diann`
+(qpx v1.1.2, `qpx/cli/convert.py`) has a `--protein-file`, described as
+"Protein file for filtering", and no FASTA option for site positions. So with
+these releases there is no parameter that sends the search FASTA into the QPX
+export. ChronosForge reports this; it does not work around it.
+
+## Hand-off targets
+
+| fact | source |
+|---|---|
+| ptmcurve reads FragPipe `combined_site_<mod>.tsv` (21–24) and `<mod>.tsv` without `Protein ID` (18/19) | ptmcurve README "Supported input", commit 95bf877ef6f2 |
+| ptmcurve does not list QPX as an input | same |
+| long-table columns: `site_id`, `condition`, `replicate`, `time`, `value`, `value_type`, `time_unit` required; optional `imputed`, `sigma`, `tech_replicate`, `ptm_id`, `protein`, `gene`, `residue`, `position`, `ptm`, `protein_group`, `localization_prob`; "**Any other column is an error.**" | ptmcurve `docs/chronosptm_input.md` |
+| design columns: `sample`, `condition`, `replicate`, `time`, `time_unit`, optional `tech_replicate`, `exclude` | ptmcurve README and `src/design.rs` |
+| ptmcurve's own PXD054441 design encodes 24 h as `1440 min` | ptmcurve `benchmarks/designs/PXD054441_phospho.csv` |
+| `study.data.add(...)` exists | **not found** in phoskintime 11fa3ed5af49, chronosptm e60d13a40a70, ptmweave or phoskintime-core (searched for `data.add(`). The line in `exports()` is the form the owner asked for and is **unverified** |
+
+## This development server
+
+| check | result |
+|---|---|
+| `unshare -Ur true` | fails: `write failed /proc/self/uid_map: Operation not permitted`; `kernel.apparmor_restrict_unprivileged_userns = 1` |
+| Docker | client 29.1.3 present; permission denied on `/var/run/docker.sock` |
+| Apptainer | a user-installed 1.3.3 is present under the home folder; without unprivileged user namespaces it cannot start containers here (not tried) |
+| conda / mamba | conda 26.3.2 (via pixi) and micromamba present; no `mamba` outside pixi |
+| Nextflow / Java | Nextflow 26.04.0, OpenJDK 25 on the PATH (the project pins its own in `pixi.toml`) |

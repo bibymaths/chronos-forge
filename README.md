@@ -8,6 +8,18 @@ study assembler with three independent data layers (`protein`, `phospho`, `rna`)
 and an HPC results framework with manifests, SHA-256 checksums and atomic release
 finalization.
 
+> **Status (2026-12-24): legacy code, being replaced.** ChronosForge is becoming
+> the raw-data front end of the PhosKinTime ecosystem: it runs public pipelines
+> and hands their outputs to ptmcurve, and computes no statistics itself (see
+> [`docs/DESIGN.md`](docs/DESIGN.md)). Everything below describes the old
+> pipeline, which remains in the repository until it is retired. In particular:
+> `data/ms/` and `data/rna/` hold **placeholders only** (`file1.raw`–`file4.raw`,
+> `TNF_T0`/`TNF_T60`, and SRR runs that belong to an unrelated barnacle WGS
+> study); `data/idmap/` is **unverified**; the MSstats steps run in an image
+> that does not install MSstats; and the Phase 5 HTTP upload targets an endpoint
+> that chronosptm does not have. [`docs/checked.md`](docs/checked.md) lists what
+> was checked.
+
 > **Scientific status.** The software contracts are tested; the statistics are not.
 > CI and the bundled tests use synthetic fixtures and Nextflow `-stub-run`. They do
 > **not** validate MSstats, MSstatsPTM or DESeq2 results. Phosphosite layers are
@@ -41,7 +53,7 @@ ChronosForge processes one study in five phases:
 
 | Phase | Component | What it does | Main output |
 |-------|-----------|--------------|-------------|
-| 1 | `data/` | Fetch raw MS (PRIDE) and RNA-seq data; build the Ensembl ↔ UniProt ID map | raw files, `data/idmap/*.tsv` |
+| 1 | `data/` | Placeholders only: the fetch scripts are retired; `data/idmap` is unverified | none |
 | 2 | `ms_pipeline/` | `.raw` → mzML (ProteoWizard) → MaxQuant → MSstats protein-level group comparison. Optional, gated MSstatsPTM site-level route | `results/ms/fold_changes.csv`, `results/phospho/*.csv` |
 | 3 | `rna_pipeline/` | nf-core/rnaseq alignment/quantification → nf-core/differentialabundance (DESeq2) | `results/rna/diffabundance/deseq2/` |
 | 4 | `etl/clean_to_timeseries.py` | Convert each assay's contrasts into a validated **layer bundle** (logFC/padj matrices + feature metadata + `layer.json`) | `results/clean/<layer>/` |
@@ -142,9 +154,9 @@ chronos-forge/
 ├── pyproject.toml, uv.lock          # Python 3.12 environment (requirements.txt for pip)
 │
 ├── data/                            # Phase 1
-│   ├── ms/fetch_sample.py           #   download MS raw files from PRIDE; annotation/contrasts CSVs
-│   ├── rna/fetch_sample.py          #   RNA-seq samplesheets and download
-│   └── idmap/build_idmap.py         #   Ensembl ↔ UniProt map (*.tsv; rebuilds the files when run)
+│   ├── ms/fetch_sample.py           #   retired (exits 2); data/ms holds placeholders
+│   ├── rna/fetch_sample.py          #   retired (exits 2); data/rna holds placeholders
+│   └── idmap/build_idmap.py         #   unverified Ensembl ↔ UniProt map (see data/idmap/README.md)
 │
 ├── ms_pipeline/                     # Phase 2 — Nextflow DSL2
 │   ├── main.nf, nextflow.config, conf/
@@ -268,25 +280,32 @@ Matching column names such as `T60` and `T6h` never establish comparability.
 ### 6.1 Phase 1 — data fetching
 
 ```bash
-uv run --locked python data/ms/fetch_sample.py --project-accession PXD028735   # MS raw files (PRIDE)
-uv run --locked python data/rna/fetch_sample.py                               # RNA-seq data
-uv run --locked python data/idmap/build_idmap.py                              # rebuilds data/idmap/*.tsv from UniProt
+uv run --locked python data/ms/fetch_sample.py    # refuses to run (see below)
+uv run --locked python data/rna/fetch_sample.py   # refuses to run (see below)
 ```
 
-`build_idmap.py` has no `--help` and no dry-run. Running it overwrites the
-committed `data/idmap/*.tsv` with a fresh UniProt query.
+Both fetch scripts are retired and exit with status 2. The MS script used to
+download the first four `.raw` files of any PRIDE project, rename them
+`file1.raw`–`file4.raw` and give them an invented `TNF_T0`/`TNF_T60` design;
+the RNA script downloaded SRR11614566–69, which are *Balanus glandula* WGS runs
+unrelated to GSE150318. `data/ms/` and `data/rna/` now hold placeholders only.
+
+`data/idmap/build_idmap.py` queries UniProt for a hand-typed list of Ensembl
+ids; running it overwrites the committed `data/idmap/*.tsv`. The committed
+tables did not come from it unedited and are unverified (see
+`data/idmap/README.md`).
 
 ### 6.2 Phase 2 — MS pipeline (Nextflow)
 
 ```bash
 nextflow run ms_pipeline/main.nf \
     -profile docker \
-    --raw_dir     "${RAW_DIR}/PXD028735/DATASET001" \
+    --raw_dir     "${RAW_DIR}/STUDY001/DATASET001" \
     --fasta       "${REFERENCES_DIR}/human_uniprot_2024.fasta" \
-    --annotation  "${CONFIG_DIR}/PXD028735/DATASET001/annotation.csv" \
-    --contrasts   "${CONFIG_DIR}/PXD028735/DATASET001/contrasts.csv" \
-    --outdir      "${RESULTS_DIR}/PXD028735/DATASET001/ANALYSIS001/v1.0.0" \
-    -with-report  "${RESULTS_DIR}/PXD028735/DATASET001/ANALYSIS001/v1.0.0/reports/nextflow_report.html" \
+    --annotation  "${CONFIG_DIR}/STUDY001/DATASET001/annotation.csv" \
+    --contrasts   "${CONFIG_DIR}/STUDY001/DATASET001/contrasts.csv" \
+    --outdir      "${RESULTS_DIR}/STUDY001/DATASET001/ANALYSIS001/v1.0.0" \
+    -with-report  "${RESULTS_DIR}/STUDY001/DATASET001/ANALYSIS001/v1.0.0/reports/nextflow_report.html" \
     -resume
 ```
 
@@ -339,21 +358,21 @@ uv run --locked python etl/clean_to_timeseries.py \
     --input results/ms/fold_changes.csv --baseline T0 \
     --out_prefix results/clean/protein/protein \
     --time-unit minutes --organism "Homo sapiens" --sample-enrichment none \
-    --source-dataset PXD028735 --execution-mode real
+    --source-dataset STUDY001 --execution-mode real
 
 # RNA layer (DESeq2 *.deseq2.results.tsv contrasts; Ensembl IDs stay primary)
 uv run --locked python etl/clean_to_timeseries.py \
     --mode rna \
     --input results/rna/diffabundance/deseq2 --idmap data/idmap/ensembl_to_uniprot.tsv \
     --baseline T0 --out_prefix results/clean/rna/rna \
-    --organism "Homo sapiens" --source-dataset GSE150318 --execution-mode real
+    --organism "Homo sapiens" --source-dataset STUDY001_RNA --execution-mode real
 
 # Phospho layer (MSstatsPTM output from --phospho_route msstatsptm; always not_validated)
 uv run --locked python etl/clean_to_timeseries.py \
     --mode phospho_site --estimand unadjusted \
     --input results/phospho/phospho_site_unadjusted.csv --baseline T0 \
     --out_prefix results/clean/phospho/phospho --time-unit minutes \
-    --organism "Homo sapiens" --sample-enrichment phospho --source-dataset PXD028735
+    --organism "Homo sapiens" --sample-enrichment phospho --source-dataset STUDY001
 ```
 
 | Argument | Applies to | Default | Description |
@@ -400,11 +419,11 @@ For phospho input, the ETL also:
 uv run --locked python etl/db_write.py \
     --lfc_matrix  results/clean/protein/protein_logFC_matrix.csv \
     --padj_matrix results/clean/protein/protein_padj_matrix.csv \
-    --study_id PXD028735 --layer protein --outdir results/db_local
+    --study_id STUDY001 --layer protein --outdir results/db_local
 
 # Assemble a study from one, two or three layer directories
 uv run --locked python apps/api/scripts/ingest_study.py \
-    --study_id PXD028735 \
+    --study_id STUDY001 \
     --protein-dir results/clean/protein \
     --rna-dir     results/clean/rna \
     --outdir      results/studies
@@ -439,8 +458,8 @@ layer's `layer.json`.
 ```bash
 bash run_pipeline.sh --help
 bash run_pipeline.sh --study-id TEST001 --layer protein --dry-run
-bash run_pipeline.sh --study-id PXD028735 --layer protein --execution-mode real --ms-time-unit minutes --organism "Homo sapiens" --ms-enrichment none
-bash run_pipeline.sh --study-id PXD028735 --layer protein --execution-mode real --ms-time-unit hours --organism "Mus musculus" --ms-enrichment none --skip-phases 1,2
+bash run_pipeline.sh --study-id STUDY001 --layer protein --execution-mode real --skip-phases 1,2 --ms-time-unit minutes --organism "Homo sapiens" --ms-enrichment none
+bash run_pipeline.sh --study-id STUDY001 --layer protein --execution-mode real --ms-time-unit hours --organism "Mus musculus" --ms-enrichment none --skip-phases 1,2
 ```
 
 | Argument | Required | Description |
@@ -557,19 +576,19 @@ every file, including `study.json`, `layer.json`, `feature_metadata.tsv` and
 
 ```bash
 uv run --locked python hpc_storage/scripts/create_project_structure.py \
-    --project PXD028735 --dataset DATASET001 --analysis ANALYSIS001 --version v1.0.0 \
+    --project STUDY001 --dataset DATASET001 --analysis ANALYSIS001 --version v1.0.0 \
     --base-dir hpc_storage            # add --dry-run to preview
 
 uv run --locked python hpc_storage/scripts/register_dataset.py \
-    --dataset-id DATASET001 --project-id PXD028735 --sample-id HeLa_T0_rep1 \
-    --condition T0 --replicate 1 --raw-file "${RAW_DIR}/PXD028735/DATASET001/file.raw"
+    --dataset-id DATASET001 --project-id STUDY001 --sample-id HeLa_T0_rep1 \
+    --condition T0 --replicate 1 --raw-file "${RAW_DIR}/STUDY001/DATASET001/file.raw"
 
-A=hpc_storage/results/PXD028735/DATASET001/ANALYSIS001/v1.0.0
+A=hpc_storage/results/STUDY001/DATASET001/ANALYSIS001/v1.0.0
 uv run --locked python hpc_storage/scripts/generate_manifest.py --analysis-dir "$A"
 sha256sum --check "$A/checksums.sha256"
 uv run --locked python hpc_storage/scripts/validate_results_tree.py --results-root "$A"
 uv run --locked python hpc_storage/scripts/collect_provenance.py \
-    --project-dir hpc_storage/results/PXD028735 --output hpc_storage/results/PXD028735/project_index.json
+    --project-dir hpc_storage/results/STUDY001 --output hpc_storage/results/STUDY001/project_index.json
 ```
 
 ### 9.4 Release finalization
@@ -702,15 +721,15 @@ nextflow config ms_pipeline/main.nf -profile docker
 
 ```bash
 uv run --locked python hpc_storage/scripts/create_project_structure.py \
-    --project PXD028735 --dataset DATASET001 --analysis ANALYSIS001 --version v1.0.0 --base-dir hpc_storage
-uv run --locked python data/ms/fetch_sample.py --project-accession PXD028735
-uv run --locked python data/rna/fetch_sample.py
-
+    --project STUDY001 --dataset DATASET001 --analysis ANALYSIS001 --version v1.0.0 --base-dir hpc_storage
+# Phases 1 and 2 only handle placeholders and are refused in real mode; put real
+# MS results in place yourself and skip them.
 # --ms-enrichment none asserts the MS input is an unenriched (global-proteome) acquisition
 bash run_pipeline.sh \
-    --study-id PXD028735 \
+    --study-id STUDY001 \
     --layer protein \
     --execution-mode real \
+    --skip-phases 1,2 \
     --ms-time-unit minutes \
     --organism "Homo sapiens" \
     --ms-enrichment none
@@ -721,13 +740,13 @@ bash run_pipeline.sh \
 
 ```bash
 uv run --locked python hpc_storage/scripts/create_project_structure.py \
-    --project PXD028735 --dataset DATASET001 --analysis ANALYSIS001 --version v1.1.0 --base-dir hpc_storage
+    --project STUDY001 --dataset DATASET001 --analysis ANALYSIS001 --version v1.1.0 --base-dir hpc_storage
 nextflow run ms_pipeline/main.nf -profile docker \
-    --raw_dir hpc_storage/raw_archive/PXD028735/DATASET001 \
+    --raw_dir hpc_storage/raw_archive/STUDY001/DATASET001 \
     --fasta hpc_storage/references/human_uniprot_2024.fasta \
-    --annotation hpc_storage/configs/PXD028735/DATASET001/annotation.csv \
-    --contrasts hpc_storage/configs/PXD028735/DATASET001/contrasts.csv \
-    --outdir hpc_storage/results/PXD028735/DATASET001/ANALYSIS001/v1.1.0
+    --annotation hpc_storage/configs/STUDY001/DATASET001/annotation.csv \
+    --contrasts hpc_storage/configs/STUDY001/DATASET001/contrasts.csv \
+    --outdir hpc_storage/results/STUDY001/DATASET001/ANALYSIS001/v1.1.0
 ```
 
 **Clean up after a verified run**: validate the results tree, dry-run

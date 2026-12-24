@@ -1,3 +1,6 @@
+// KNOWN BROKEN (2026-12-24): rocker/tidyverse:4.3 does not install MSstats or
+// MSstatsConvert, which bin/msstats_format.R and bin/msstats_compare.R load.
+// A real (non-stub) run of these processes fails. See docs/checked.md.
 process MSSTATS_FORMAT {
     container 'rocker/tidyverse:4.3'
 
