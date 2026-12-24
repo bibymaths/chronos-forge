@@ -512,8 +512,8 @@ packages:
   timestamp: 1786835648298
 - pypi: ./
   name: chronosforge
-  version: 0.2.0.dev0
-  sha256: 7c52058c2bc5adc81971f205a6b113e34914cbcd0b0e072f707476954488b9ad
+  version: 0.2.0a1
+  sha256: 3ec3790981ec2a2a3713472841ac337945fe9c13c1365c33aec9729d9a5d654c
   requires_python: '>=3.12'
 - conda: https://conda.anaconda.org/conda-forge/noarch/click-8.5.1-pyh5ded981_0.conda
   sha256: f26981878e8ccdc82fc9025d25997aff119080486e5d089948cb718d428d8cb0
