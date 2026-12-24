@@ -135,7 +135,7 @@ science.
 pixi run lint        # ruff
 pixi run typecheck   # mypy (strict) on src/chronosforge
 pixi run test        # offline tests; never downloads or runs a pipeline
-pixi run docs        # mkdocs build --strict
+pixi run docs        # zensical build --strict
 pixi lock --check
 ```
 
