@@ -40,6 +40,11 @@ records the SHA-256 too.
 2. **Run FragPipe headless on the 48 raw files.** FragPipe is the default
    engine for raw DDA files on this server, which has no container engine.
    quantms cannot run here (no conda support; see `check()`).
+   **Blocked (2026-12-24):** MSFragger and IonQuant, which FragPipe needs,
+   come under an academic licence that requires an email address issued by
+   a current academic institution. The owner has none, so FragPipe cannot be
+   obtained. Other routes are listed in `checked.md` ("Search engines for
+   route 2"), and none has been chosen yet.
 
 ## Commands
 

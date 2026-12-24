@@ -207,6 +207,15 @@ from a PRIDE project, given a filename list"), from `pridepy ... --help`.
   adopted protein layer is recorded but not read by ptmcurve today.
 - `ptmcurve inspect <file>` takes the input file only (ptmcurve README).
 
+## Search engines for route 2 (checked 2026-12-24)
+
+| tool | finding | source |
+|---|---|---|
+| FragPipe | the FragPipe GUI is GPL-3.0; MSFragger, IonQuant and diaTracer are closed source under the Academic License (version of 2026-12-08), "free for academic research and education at non-profit universities and research institutes"; the form asks for an "institutional email address. Personal email addresses are not accepted"; "Commercial and other users who are not eligible must obtain a license from Fragmatics LLC" | fragpipe.info/fragpipe/, fragpipe.info/fragpipe/licenses.php, fragpipe.nesvilab.org setup tutorial |
+| Sage 0.14.7 (bioconda, MIT) | v0.14.4: "Preliminary support for reading Bruker .d folders (ddaPASEF; no MS1/LFQ support yet)"; LFQ on ion-mobility data first appears in v0.15.0 ("Initial support"), and bioconda's newest is 0.14.7; no PTM site localisation is mentioned anywhere in the docs or changelog | github.com/lazear/sage CHANGELOG, sage-docs.vercel.app |
+| MaxQuant | "Downloading and using the software is free of charge"; Linux is command-line only (`dotnet MaxQuantCmd.dll mqpar.xml`, .NET 8); site tables are `<mod>Sites.txt` with localisation probabilities. **Unverified**: the licence terms and registration (maxquant.org failed with a TLS name mismatch) and timsTOF .d support (not on the Cox docs pages read). bioconda has 2.0.3.0, whose licence is a separate agreement | cox-labs.github.io/coxdocs (Download_Installation, output_tables) |
+| quantms 1.10.0 | `.d` Bruker timsTOF input ("optionally converted to mzML when `--convert_dotd` is set"); PTM localisation by the onsite module (AScore, PhosphoRS, LucXor; default `lucxor`); needs a container engine (no conda profile) | bigbio/quantms 1.10.0 `docs/usage.md` |
+
 ## Hand-off targets
 
 | fact | source |
