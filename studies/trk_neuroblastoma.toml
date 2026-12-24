@@ -24,9 +24,11 @@ doi = ["10.1038/s41597-024-03965-y"]
 
 [references]
 # The authors searched "Homo sapiens UniProt Swiss-Prot (reviewed)"; the
-# release is not stated. Put the FASTA you choose here, without decoys:
-# MaxQuant adds reversed decoys and its contaminants itself (mqpar.xml 2.9.0:
-# decoyMode = revert, includeContaminants = True). Record its release.
+# release is not stated. The FASTA used here, without decoys (MaxQuant adds
+# reversed decoys and its contaminants itself: mqpar.xml 2.9.0 decoyMode =
+# revert, includeContaminants = True): UniProt release 2026_04, human reviewed,
+# canonical only, 20,429 entries, downloaded 2026-12-24 from rest.uniprot.org,
+# SHA-256 13852e174364bf1c705206c38eacae57210f5bca9955f05be6b4ff48f727d37b.
 protein_fasta = "../runs/refs/uniprot_human_swissprot.fasta"
 
 [run]
@@ -42,7 +44,7 @@ outdir = "../runs/trk_neuroblastoma"
 # ChronosForge never downloads it. It runs on the .NET 8 runtime from pixi.
 dir = "$MAXQUANT_HOME"
 version = "2.9.0.0"                   # as MaxQuantCmd --version prints it; check() compares
-threads = 8
+threads = 24                          # one per run of a layer; this 48-core server is shared
 
 [params.maxquant]                     # none: MaxQuant 2.9.0's own TIMS-DDA defaults
 

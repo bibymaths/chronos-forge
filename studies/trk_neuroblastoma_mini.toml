@@ -1,0 +1,75 @@
+# Small test of route 2 (MaxQuant) for the pilot studies/trk_neuroblastoma.toml:
+# the first two phospho runs and the first two proteome runs of its designs (time 0,
+# replicates 1 and 2; MaxQuant's label-free quantification needs at least two runs),
+# to measure disk, memory and time per file before the 48-run search.
+# Pilot study: TrkA (NTRK1) signalling after NGF in SH-SY5Y cells, a subset of
+# PRIDE PXD054441 (Maher et al. 2024, Sci Data, doi:10.1038/s41597-024-03965-y).
+#
+# Facts and their sources: docs/checked.md ("PXD054441"). How the designs were
+# built and which values are not confirmed: docs/PILOT.md.
+# Route 1 (first): raw.adopt() on the authors' FragPipe tables (run 2026-12-24).
+# Route 2: MaxQuant on the 48 raw files of the subset (not run). FragPipe was
+# the first choice; its academic licence needs an institutional email address,
+# which the owner does not have (docs/PILOT.md).
+
+schema_version = 1
+id = "trk_neuroblastoma_mini"
+title = "TrkA pilot, route 2 test: 2 phospho and 2 proteome runs of PXD054441"
+status = "approved"                    # the owner approved each step of route 2 on 2026-12-24
+curated_by = "prepared by ChronosForge, 2026-12-24; not yet reviewed by a person"
+
+[organism]
+name = "Homo sapiens"                 # PRIDE PXD054441 record
+taxon = 9606
+
+[accessions]
+pride = ["PXD054441"]
+doi = ["10.1038/s41597-024-03965-y"]
+
+[references]
+# The authors searched "Homo sapiens UniProt Swiss-Prot (reviewed)"; the
+# release is not stated. The FASTA used here, without decoys (MaxQuant adds
+# reversed decoys and its contaminants itself: mqpar.xml 2.9.0 decoyMode =
+# revert, includeContaminants = True): UniProt release 2026_04, human reviewed,
+# canonical only, 20,429 entries, downloaded 2026-12-24 from rest.uniprot.org,
+# SHA-256 13852e174364bf1c705206c38eacae57210f5bca9955f05be6b4ff48f727d37b.
+protein_fasta = "../runs/refs/uniprot_human_swissprot.fasta"
+
+[run]
+profile = "mamba"                     # no container engine on this server
+work = "../runs/trk_neuroblastoma_mini/work"
+outdir = "../runs/trk_neuroblastoma_mini"
+
+[pipelines]                           # none: MaxQuant is not a Nextflow pipeline
+
+[maxquant]
+# Install MaxQuant yourself and accept its licence (maxquant.org); set
+# MAXQUANT_HOME to the unpacked folder (the one holding bin/MaxQuantCmd.dll).
+# ChronosForge never downloads it. It runs on the .NET 8 runtime from pixi.
+dir = "$MAXQUANT_HOME"
+version = "2.9.0.0"                   # as MaxQuantCmd --version prints it; check() compares
+threads = 8
+
+[params.maxquant]                     # none: MaxQuant 2.9.0's own TIMS-DDA defaults
+
+[layers.phospho]
+design = "trk_neuroblastoma_mini/phospho.sdrf.tsv"   # 2 runs: the first rows of trk_neuroblastoma/phospho.sdrf.tsv
+time_unit = "min"
+engine = "maxquant"
+raw_dir = "../runs/trk_neuroblastoma_mini/raw/phospho"
+acquisition = "DDA"                   # DDA-PASEF, timsTOF Pro (paper, Methods)
+label = "label free"
+enrichment = "phospho"                # TiO2 (paper, Methods)
+condition_columns = ["characteristics[cell line]", "characteristics[compound]"]
+time_column = "factor value[time]"
+
+[layers.protein]
+design = "trk_neuroblastoma_mini/protein.sdrf.tsv"   # 2 runs: the first rows of trk_neuroblastoma/protein.sdrf.tsv
+time_unit = "min"
+engine = "maxquant"
+raw_dir = "../runs/trk_neuroblastoma_mini/raw/protein"
+acquisition = "DDA"
+label = "label free"
+enrichment = "none"                   # the 10 % of each digest kept for the total proteome
+condition_columns = ["characteristics[cell line]", "characteristics[compound]"]
+time_column = "factor value[time]"
