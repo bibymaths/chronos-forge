@@ -102,6 +102,16 @@ def plan(study: Study, layer: Layer, design: Design, outdir: Path, resume: bool)
                     why=f"{step}: unpack {zipped.name} (MaxQuant reads the .d folder)",
                 )
             )
+    if len(design.runs) < 2:
+        problems.append(
+            Problem(
+                str(design.file),
+                "runs",
+                f"has {len(design.runs)} run; MaxQuant 2.9.0's label-free quantification needs "
+                "at least two (it stops with 'LFQ requires at least two experiments')",
+                "add a second run to the layer",
+            )
+        )
     unknown = sorted(k for k in kinds if k not in RUN_TYPES)
     if unknown:
         problems.append(

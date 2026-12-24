@@ -68,6 +68,8 @@ output-folder setting); the step fails if `combined/txt/Phospho (STY)Sites.txt`
 is missing. ptmcurve reads that table (tested by ptmcurve on MaxQuant 1.3.0.5
 and an unrecorded version, not 2.9.0). A sample name containing `___` is
 refused: ptmcurve reads `Intensity <name>___<n>` as a multiplicity column. A
+layer needs at least two runs: MaxQuant 2.9.0 stops with "LFQ requires at
+least two experiments" on one, so ChronosForge refuses it before starting. A
 failed run starts again from MaxQuant's first job.
 
 ## quantms 1.10.0 (DDA) and quantmsdiann v2.3.0 (DIA)

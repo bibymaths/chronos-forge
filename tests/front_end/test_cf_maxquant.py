@@ -326,3 +326,15 @@ def test_check_compares_maxquant_version(tmp_path: Path, monkeypatch: pytest.Mon
     monkeypatch.setattr(checks, "capture", lambda argv: (1, "MaxQuantCmd 2.6.1.0\n"))
     f = checks.maxquant_version_finding(raw.study)
     assert f is not None and f.level == checks.MISSING and "2.6.1.0" in f.detail
+
+
+def test_maxquant_needs_two_runs_per_layer(tmp_path: Path):
+    """MaxQuant 2.9.0 stops with 'LFQ requires at least two experiments' on one run."""
+    from conftest import sdrf_rows
+
+    rows = sdrf_rows("enrichment of phosphorylated Protein", "INVphos", ["0"], reps=1)[:1]
+    install_fake_maxquant(tmp_path)
+    path = make_study(tmp_path, replace={**TO_MAXQUANT, **APPROVED}, phospho_rows=rows)
+    raw = Raw(path, dry_run=True)
+    with pytest.raises(StudyError, match="at least two"):
+        raw.phospho()

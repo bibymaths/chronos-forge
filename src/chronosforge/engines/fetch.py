@@ -1,10 +1,12 @@
-"""Downloads: nf-core/fetchngs 2.0.0 for SRA/ENA/GEO runs, pridepy for PRIDE files.
+"""Downloads: nf-core/fetchngs 2.0.0 for SRA/ENA/GEO runs, aria2 for PRIDE files.
 
 fetchngs takes whole PRIDE projects only, so the raw files a design names are
-downloaded with pridepy's ``download-files-by-list --checksum-check``.
+downloaded from the FTP URLs in the SDRF's ``comment[file uri]`` with aria2,
+several files at once and each over many connections (PRIDE limits each
+connection to a few MB/s).
 
 PRIDE keeps one MD5 per file in a separate list (API v3
-``files/checksum/<accession>``, a TSV that pridepy also saves as
+``files/checksum/<accession>``, which curl saves as
 ``<accession>-checksum.tsv``); the ``checksum`` field of ``files/all`` can be
 empty even when that list has every MD5. After a download ChronosForge checks
 each file's MD5 against that list itself, fails the step on a mismatch, and
@@ -30,6 +32,26 @@ from .base import Plan, WriteFile
 from .nextflow import container_blocker, nextflow_run
 
 PRIDE_CHECKSUM_API = "https://www.ebi.ac.uk/pride/ws/archive/v3/files/checksum/{acc}"
+#: aria2c over PRIDE's FTP: 2 files at once, each over 6 connections. PRIDE limits each
+#: connection to about 2-3 MB/s and refused connections beyond about 12 from one address;
+#: 12 connections ran at about 35 MiB/s here, one rsync at 2-2.5 MB/s (2026-12-24).
+ARIA2_FLAGS = (
+    "-j",
+    "2",
+    "-x",
+    "6",
+    "-s",
+    "6",
+    "-k",
+    "1M",
+    "-c",
+    "--file-allocation=none",
+    "--max-tries=10",
+    "--retry-wait=30",
+    "--auto-file-renaming=false",
+    "--summary-interval=60",
+    "--console-log-level=notice",
+)
 
 
 def parse_checksum_tsv(text: str) -> dict[str, str]:
@@ -53,7 +75,7 @@ def pride_checksums(
 ) -> dict[str, str] | None:
     """File name -> MD5 from PRIDE's checksum list ('' when it has none).
 
-    Reads ``local`` (the copy pridepy saves) when it exists, else the API.
+    Reads ``local`` (the copy fetch() saves) when it exists, else the API.
     ``None`` if neither can be read.
     """
     if local is not None and local.is_file():
@@ -138,57 +160,93 @@ def pride_plan(study: Study, designs: dict[str, Design], outdir: Path) -> Plan |
             ]
         )
     acc = pride[0]
-    commands: list[Command] = []
-    writes: list[WriteFile] = []
+    fetch_dir = outdir / "fetch"
+    checksums = fetch_dir / f"{acc}-checksum.tsv"
+    aria_input = fetch_dir / "pride_aria2.txt"
     wanted: dict[str, Path] = {}
+    entries: list[str] = []
+    present = 0
+    problems: list[Problem] = []
+    # Each SDRF row's comment[file uri] gives the file's ftp:// URL on PRIDE, so no
+    # PRIDE file listing is needed (the API listing took from 28 s to over 10 min
+    # on 2026-12-24, beyond pridepy's 30 s read timeout).
     for name, design in ms.items():
         layer = study.layers[name]
-        files = [r.data_file for r in design.runs if r.data_file]
-        listing = outdir / "fetch" / f"{name}_files.txt"
-        writes.append(WriteFile(listing, "\n".join(files) + "\n", f"{name}: files to download"))
-        for f in files:
-            wanted[f] = layer.raw_dir / f
+        for r in design.runs:
+            if not r.data_file:
+                continue
+            wanted[r.data_file] = layer.raw_dir / r.data_file
+            if not r.uri or not r.uri.startswith("ftp://"):
+                problems.append(
+                    Problem(
+                        str(design.file),
+                        f"comment[file uri] of {r.data_file}",
+                        f"is {r.uri or 'empty'!r}; fetch() needs the file's ftp:// URL on PRIDE",
+                        "copy the FTP URL from the PRIDE project's file list",
+                    )
+                )
+                continue
+            target = layer.raw_dir / r.data_file
+            control = layer.raw_dir / f"{r.data_file}.aria2"
+            if target.is_file() and not control.is_file():
+                # complete: aria2 sometimes refuses such a file ("exists, but a control
+                # file does not exist") instead of skipping it, so it is not passed on;
+                # the MD5 check after the download still covers it
+                present += 1
+                continue
+            entries += [r.uri, f"  dir={layer.raw_dir}", f"  out={r.data_file}"]
+    if problems:
+        raise StudyError(problems)
+    todo = len(entries) // 3
+    writes = (
+        [WriteFile(aria_input, "\n".join(entries) + "\n", f"fetch: {todo} files to download")]
+        if todo
+        else []
+    )
+    commands = [
+        Command(
+            (
+                "curl",
+                "-fsS",
+                "--max-time",
+                "1800",
+                "--create-dirs",
+                "-o",
+                str(checksums),
+                PRIDE_CHECKSUM_API.format(acc=acc),
+            ),
+            why=f"fetch: PRIDE's MD5 list for {acc}",
+        ),
+    ]
+
+    if todo:
         commands.append(
             Command(
-                (
-                    "pridepy",
-                    "download-files-by-list",
-                    "-a",
-                    acc,
-                    "-F",
-                    str(listing),
-                    "-o",
-                    str(layer.raw_dir),
-                    "-p",
-                    "ftp",
-                    "--skip-if-downloaded-already",
-                    "--checksum-check",
-                ),
-                why=f"fetch {name}: {len(files)} raw files of {acc} with pridepy",
+                ("aria2c", "-i", str(aria_input), *ARIA2_FLAGS),
+                why=f"fetch: {todo} raw files of {acc} (resumes partial files)",
             )
         )
+    notes_extra = (
+        [f"{present} of {len(wanted)} files are already complete; only their MD5 is checked"]
+        if present
+        else []
+    )
 
     def after() -> dict[str, Any]:
-        local = next(
-            (
-                d / f"{acc}-checksum.tsv"
-                for d in {study.layers[n].raw_dir for n in ms}
-                if (d / f"{acc}-checksum.tsv").is_file()
-            ),
-            None,
-        )
+        local = checksums if checksums.is_file() else None
         return raise_on_mismatch(verify_md5(wanted, pride_checksums(acc, local=local)))
 
     return Plan(
         step="fetch",
-        engine="pridepy",
+        engine="aria2c",
         outdir=outdir / "fetch",
         commands=commands,
         writes=writes,
         inputs=[d.file for d in ms.values()],
         params={"accession": acc, "files": sorted(wanted)},
         versions={},
-        notes=[
+        notes=notes_extra
+        + [
             "each file's MD5 is checked against PRIDE's checksum list after the download "
             "(a mismatch fails the step); files the list has no MD5 for are named, and "
             "every file's SHA-256 is recorded"

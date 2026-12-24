@@ -97,13 +97,12 @@ version is never overwritten.
 | | route 1 (adopt) | route 2 (MaxQuant) |
 |---|---|---|
 | download | 113.2 MB | 83.3 GB |
-| disk | about 120 MB | 83.3 GB of zips, plus the unpacked `.d` folders (size **unknown** until one is unpacked), plus MaxQuant's intermediate files next to the raw files (size **unknown**) |
-| memory | small (ChronosForge reads table headers and SHA-256 sums) | **unknown** |
-| time | minutes | **unknown** |
+| disk | about 120 MB | 83.3 GB of zips; in the two-run test, zips + unpacked `.d` + MaxQuant's files came to about 6.3 times the zips before the first search (18 GB for 2.85 GB of zips), so expect **at least ~520 GB** for all 48; the final size is **unknown** |
+| memory | small (ChronosForge reads table headers and SHA-256 sums) | about 1.1-1.2 GB per MaxQuant task in the test (8 tasks at once); the final steps were not reached |
+| time | minutes | download 61 min (aria2, 2026-12-24); MaxQuant on the 2 test runs: 82 min to the start of the first search, then stopped; the full time is **unknown** |
 
-Before the full download, a first MaxQuant run on 2 of the 48 files (one
-phospho, one protein) would show the unpacked size, memory and time per
-file. That needs a second, two-run study file; it has not been made.
+The two-run test study is `studies/trk_neuroblastoma_mini.toml` (the first
+two time-0 phospho and proteome runs; MaxQuant's LFQ needs at least two).
 
 This server has 48 cores, 125 GB of memory and 64 TB free on `/home`
 (2026-12-24).
@@ -206,7 +205,7 @@ make this comparison itself. To compare:
     ptmcurve does not read protein tables, so it is not marked ready.
   - `exports`: two rows, phospho "yes" and protein "no".
   - The values in the tables were not looked at or compared with anything.
-    ptmcurve is not installed here, so `ptmcurve inspect` was not run.
+    `ptmcurve inspect` was run later (below).
 - The design files were rebuilt from the owner's local copies of Tables S1
   and S2 (`make_designs.py`, in a scratch folder). Those copies are
   byte-identical to the Europe PMC files (SHA-256 `7d7b46d7…` for S1 and
@@ -220,6 +219,22 @@ make this comparison itself. To compare:
   checks that fetchngs starts and wires its steps with `-profile mamba` on
   this server. It downloads no sequencing data and checks nothing about the
   data. It is not part of the pilot.
-- No raw file was downloaded and MaxQuant was not run (route 2). MaxQuant
-  2.9.0 was only started: `MaxQuantCmd --version`, `--create` and
-  `--dryrun` on an invented empty `.d` folder (2026-12-24).
+- MaxQuant 2.9.0 was first only started: `MaxQuantCmd --version`,
+  `--create` and `--dryrun` on an invented empty `.d` folder (2026-12-24).
+- `ptmcurve inspect` (ptmcurve 0.6.0) on route 1's `STY_79.9663.tsv` with
+  `adopted_phospho_design.csv`: read as a FragPipe 18/19 site table, 25,098
+  sites, 220 samples, 196 of them excluded by the design with their reasons,
+  no rows dropped (2026-12-24).
+- **Route 2 download, 2026-12-24**: `pixi run fetch
+  studies/trk_neuroblastoma.toml "--only phospho --only protein"`, aria2,
+  48 files, 83,276,469,959 B in 61 min. PRIDE's MD5 list caught 2 corrupt
+  files (both zips' `analysis.tdf_bin` failed its CRC). They were deleted and
+  fetched again, and then all 48 matched PRIDE's MD5.
+- **Route 2 test, 2026-12-24**: `pixi run phospho
+  studies/trk_neuroblastoma_mini.toml` (2 phospho runs, 8 threads). It ran
+  for 82 min and was stopped by the owner's decision during the first
+  Andromeda search: the run works, and the full search is left for later.
+  MaxQuant job times: feature detection 12.6 min, deisotoping 18.4, MS/MS
+  preparation 32.4, preparing searches 15.1, the rest about 3. No MaxQuant
+  output table exists yet, so route 2 has not been compared with route 1,
+  and ptmcurve has not read a MaxQuant 2.9.0 site table.

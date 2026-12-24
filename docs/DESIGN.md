@@ -27,8 +27,8 @@ raw.release()   # checksums, provenance, finalised copy
   and leaves Nextflow's, FragPipe's or MaxQuant's own progress output alone. Python
   builds the command and reads the outputs; there is no Nextflow or R code of
   our own.
-- **Engines.** `fetch()`: nf-core/fetchngs 2.0.0, or pridepy for a subset of a
-  PRIDE project. `phospho()`/`protein()`: FragPipe headless or MaxQuant for
+- **Engines.** `fetch()`: nf-core/fetchngs 2.0.0, or aria2 over FTP for a
+  subset of a PRIDE project. `phospho()`/`protein()`: FragPipe headless or MaxQuant for
   DDA (where no container engine is available), bigbio/quantms 1.10.0
   (DDA) or bigbio/quantmsdiann v2.3.0 (DIA). `mrna()`: nf-core/rnaseq 3.28.0.
   quantms and quantmsdiann have no conda profile, so without Docker,

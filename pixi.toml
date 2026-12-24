@@ -10,7 +10,8 @@ python = "3.12.*"
 nextflow = ">=25.10.4"
 openjdk = "17.*"
 mamba = "*"
-pridepy = ">=0.0.16"
+# fetch() downloads PRIDE files over FTP with aria2 (many connections per file).
+aria2 = ">=1.37"
 # hpc_storage (release) reads and writes YAML.
 pyyaml = ">=6.0"
 # MaxQuant (engine = "maxquant") runs on .NET 8; MaxQuant itself is never installed here.
