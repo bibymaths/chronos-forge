@@ -246,7 +246,7 @@ class Raw:
                     f"adopt.{name}: {a.file} is missing and no url is given; download it yourself"
                 )
             # The study gives the exact URL, so no PRIDE file listing is needed (that
-            # listing can be slow enough for pridepy to time out). The MD5 check
+            # listing can take minutes). The MD5 check
             # against PRIDE's checksum list follows in after().
             cmds.append(
                 Command(

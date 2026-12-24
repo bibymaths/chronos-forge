@@ -1,6 +1,6 @@
 """Show a command, then run it with the tool's own output left on the terminal.
 
-ChronosForge adds no progress bar: Nextflow, FragPipe and pridepy print their
+ChronosForge adds no progress bar: Nextflow, FragPipe, MaxQuant, aria2 and curl print their
 own progress, and it stays visible because their stdout and stderr are the
 terminal's.
 """

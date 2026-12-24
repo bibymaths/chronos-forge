@@ -11,6 +11,7 @@ from conftest import make_study
 
 from chronosforge import Raw
 from chronosforge.engines import Plan
+from chronosforge.engines import fetch as fetch_engine
 from chronosforge.engines import fragpipe as fragpipe_engine
 from chronosforge.engines import quantms as quantms_engine
 from chronosforge.engines.nextflow import param_args
@@ -51,7 +52,10 @@ def test_dry_run_writes_nothing(tmp_path: Path, capsys: pytest.CaptureFixture[st
     raw.adopt("phospho")
     assert files_under(tmp_path) == before
     err = capsys.readouterr().err
-    assert "$ pridepy download-files-by-list -a PXD000000" in err
+    assert "pridepy" not in err
+    assert "files/checksum/PXD000000" in err
+    assert "$ aria2c -i" in err
+    assert "-j 2 -x 6 -s 6 -k 1M -c" in err
     assert "--headless --workflow" in err
     assert "nextflow run nf-core/rnaseq -r 3.28.0 -profile mamba" in err
 
@@ -355,3 +359,70 @@ def test_adopt_fetch_uses_the_given_url(tmp_path: Path, capsys: pytest.CaptureFi
     assert "$ curl -fL --create-dirs -o" in err
     assert "ftp://ftp.pride.ebi.ac.uk/pride/data/archive/INVENTED/PXD000000/STY_79.9663.tsv" in err
     assert "pridepy" not in err
+
+
+# ── PRIDE subset download: aria2 from the SDRF's file URIs ────────────────────
+
+
+def ms_designs(raw: Raw) -> dict:
+    return {k: raw.design(k) for k in ("phospho", "protein")}
+
+
+def test_pride_fetch_writes_an_aria2_input_file(tmp_path: Path):
+    """Each run's comment[file uri] is listed once, with its layer's raw folder and name."""
+    raw = Raw(make_study(tmp_path), dry_run=True)
+    designs = ms_designs(raw)
+    plan = fetch_engine.pride_plan(raw.study, designs, raw.outdir)
+    assert plan is not None and plan.engine == "aria2c"
+    (listing,) = [w for w in plan.writes if w.path.name == "pride_aria2.txt"]
+    lines = listing.text.splitlines()
+    uris = [x for x in lines if not x.startswith(" ")]
+    n = sum(len(d.runs) for d in designs.values())
+    assert len(uris) == n
+    assert uris[0].startswith("ftp://ftp.pride.ebi.ac.uk/pride/data/archive/INVENTED/PXD000000/")
+    first = designs["phospho"].runs[0]
+    assert lines[1] == f"  dir={raw.study.layers['phospho'].raw_dir}"
+    assert lines[2] == f"  out={first.data_file}"
+
+
+def test_pride_fetch_needs_a_file_uri(tmp_path: Path):
+    from conftest import sdrf_rows
+
+    rows = sdrf_rows("enrichment of phosphorylated Protein", "INVphos", ["0", "10 min"])
+    rows[0][-1] = ""
+    raw = Raw(make_study(tmp_path, phospho_rows=rows), dry_run=True)
+    with pytest.raises(StudyError, match=r"comment\[file uri\]"):
+        fetch_engine.pride_plan(raw.study, ms_designs(raw), raw.outdir)
+
+
+def test_pride_fetch_leaves_complete_files_out_of_aria2(tmp_path: Path):
+    """A file without an aria2 control file is complete: only the MD5 check sees it again."""
+    raw = Raw(make_study(tmp_path), dry_run=True)
+    designs = ms_designs(raw)
+    layer = raw.study.layers["phospho"]
+    done, partial = designs["phospho"].runs[0].data_file, designs["phospho"].runs[1].data_file
+    layer.raw_dir.mkdir(parents=True)
+    (layer.raw_dir / done).write_text("INVENTED complete download\n")
+    (layer.raw_dir / partial).write_text("INVENTED partial download\n")
+    (layer.raw_dir / f"{partial}.aria2").write_text("INVENTED aria2 control file\n")
+    plan = fetch_engine.pride_plan(raw.study, designs, raw.outdir)
+    assert plan is not None
+    (listing,) = [w for w in plan.writes if w.path.name == "pride_aria2.txt"]
+    outs = [x.strip()[4:] for x in listing.text.splitlines() if x.strip().startswith("out=")]
+    assert done not in outs and partial in outs
+    assert done in plan.params["files"]  # still MD5-checked
+    n = sum(len(d.runs) for d in designs.values())
+    assert len(outs) == n - 1
+
+
+def test_pride_fetch_with_everything_present_runs_no_aria2(tmp_path: Path):
+    raw = Raw(make_study(tmp_path), dry_run=True)
+    designs = ms_designs(raw)
+    for name, d in designs.items():
+        rd = raw.study.layers[name].raw_dir
+        rd.mkdir(parents=True, exist_ok=True)
+        for r in d.runs:
+            (rd / r.data_file).write_text("INVENTED complete download\n")
+    plan = fetch_engine.pride_plan(raw.study, designs, raw.outdir)
+    assert plan is not None
+    assert not any(c.argv[0] == "aria2c" for c in plan.commands)

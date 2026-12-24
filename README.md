@@ -32,8 +32,8 @@ so on. [`examples/my_raw.py`](examples/my_raw.py) is the script.
 
 ChronosForge uses [pixi](https://pixi.sh). The environment (`pixi.toml`,
 locked in `pixi.lock`) has Python 3.12, Nextflow (25.10.4 or later), Java 17,
-mamba and pridepy. No container engine and no root are needed for the default
-routes.
+mamba, aria2 (PRIDE downloads) and the .NET 8 runtime (MaxQuant). No container
+engine and no root are needed for the default routes.
 
 ```bash
 pixi install --locked
@@ -49,7 +49,7 @@ FragPipe or MaxQuant, install it yourself and give its path in the study file.
 | step | what it does | page |
 |---|---|---|
 | `check()` | lists everything missing at once: tools, container engines, FragPipe, disk, inputs, designs, screening gates | [docs/step-check.md](docs/step-check.md) |
-| `fetch()` | downloads the raw files the designs name: PRIDE with pridepy, SRA/ENA with nf-core/fetchngs 2.0.0; verifies or reports checksums | [docs/step-fetch.md](docs/step-fetch.md) |
+| `fetch()` | downloads the raw files the designs name: PRIDE with aria2 (many FTP connections), SRA/ENA with nf-core/fetchngs 2.0.0; verifies or reports checksums | [docs/step-fetch.md](docs/step-fetch.md) |
 | `phospho()` | searches the phospho-enriched runs: FragPipe headless, MaxQuant, bigbio/quantms 1.10.0 (DDA) or bigbio/quantmsdiann v2.3.0 (DIA) | [docs/step-phospho.md](docs/step-phospho.md) |
 | `protein()` | the same for the unenriched runs; a protein layer never comes from enriched runs | [docs/step-protein.md](docs/step-protein.md) |
 | `mrna()` | nf-core/rnaseq 3.28.0, then a gene-level long table for ptmcurve | [docs/step-mrna.md](docs/step-mrna.md) |

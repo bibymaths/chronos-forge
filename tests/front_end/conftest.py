@@ -52,7 +52,7 @@ def sdrf_rows(enrichment: str, prefix: str, times: list[str], reps: int = 2) -> 
                         "NT=label free sample;AC=MS:1002038",
                         str(tech),
                         f"{stem}.d.zip",
-                        f"https://invented.example/{stem}.d.zip",
+                        f"ftp://ftp.pride.ebi.ac.uk/pride/data/archive/INVENTED/PXD000000/{stem}.d.zip",
                     ]
                 )
     return rows
