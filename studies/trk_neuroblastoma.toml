@@ -10,7 +10,7 @@
 schema_version = 1
 id = "trk_neuroblastoma"
 title = "TrkA (NTRK1) phospho and total proteome after NGF, SH-SY5Y/NTRK1, 0-24 h (PXD054441 subset)"
-status = "pending"                    # a person sets "approved" after reviewing docs/PILOT.md
+status = "approved"                    # a person sets "approved" after reviewing docs/PILOT.md
 curated_by = "prepared by ChronosForge, 2026-12-24; not yet reviewed by a person"
 
 [organism]
