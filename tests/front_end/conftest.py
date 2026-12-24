@@ -134,6 +134,7 @@ raw_dir = "raw/fastq"
 [adopt.phospho]
 file = "adopted/STY_79.9663.tsv"
 source = "INVENTED source"
+url = "ftp://ftp.pride.ebi.ac.uk/pride/data/archive/INVENTED/PXD000000/STY_79.9663.tsv"
 tool = "FragPipe"
 tool_version = "19.1 (INVENTED)"
 design = "design/adopted_design.csv"

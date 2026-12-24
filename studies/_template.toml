@@ -57,6 +57,14 @@ outdir = "../results/my_study"        # every output of this study
 [params.rnaseq]
 [params.fragpipe]                     # workflow overrides: "<key from the .workflow file>" = "<value>"
 
+[release]                             # only for raw.release(); see docs/step-release.md
+# root = "../store/results"           # a folder named "results"
+# ledger_dir = "../store/ledger"      # external digest ledger, outside root
+# project = "MY_PROJECT"              # A-Z, 0-9, _ (3-32 characters)
+# dataset = "PXD000000"
+# analysis = "MY_ANALYSIS"
+# version = "v1.0.0"                  # a released version is never reused
+
 # One table per layer. Phospho-enriched and unenriched runs are separate layers.
 [layers.phospho]
 design = "my_study/phospho.sdrf.tsv"  # SDRF: one row per raw file

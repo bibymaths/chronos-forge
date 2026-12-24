@@ -52,6 +52,12 @@ exists.
 | `params.quantmsdiann` | table | no |  | Extra quantmsdiann parameters. |
 | `params.rnaseq` | table | no |  | Extra rnaseq parameters. |
 | `params.fragpipe` | table | no |  | Workflow overrides (key = value) for FragPipe. |
+| `release.root` | string | no |  | Folder named 'results' that releases go under. |
+| `release.ledger_dir` | string | no |  | External digest ledger (outside release.root). |
+| `release.project` | string | no |  | Project id, e.g. 'TRK_NB' (A-Z, 0-9, _; 3-32). |
+| `release.dataset` | string | no |  | Dataset id, e.g. 'PXD054441'. |
+| `release.analysis` | string | no |  | Analysis id, e.g. 'SHSY5Y_NTRK1'. |
+| `release.version` | string | no |  | Release version vX.Y.Z; never reused. |
 | `layers.<layer>.design` | string | yes |  | SDRF (MS) or sample sheet (mRNA). |
 | `layers.<layer>.time_unit` | string | yes |  | Unit of bare times: s, min or h (d -> h). |
 | `layers.<layer>.engine` | string | yes |  | fragpipe, quantms, quantmsdiann or rnaseq. |
@@ -139,3 +145,11 @@ columns its schema knows.
 `pending` → `approved`, or `rejected` with a reason. While a study is
 `pending`, steps run only with `dry_run=True`. See the screening gates in
 `ChronosForge_Curation_Reference.md`.
+
+## Release
+
+`[release]` is needed only by `raw.release()`. The release goes to
+`<root>/<project>/<dataset>/<analysis>/<version>`, where `root` is a folder
+named `results`, as hpc_storage requires. The digest ledger goes in
+`ledger_dir`, which must lie outside `root`. A version that already exists is
+never overwritten: set a new `version`.
