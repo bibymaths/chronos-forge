@@ -1,5 +1,0 @@
-Raw.file,Experiment,Condition,BioReplicate,Run
-file1.raw,Phospho,TNF_T0,1,1
-file2.raw,Phospho,TNF_T0,2,2
-file3.raw,Phospho,TNF_T60,1,3
-file4.raw,Phospho,TNF_T60,2,4

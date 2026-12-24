@@ -7,6 +7,11 @@ otherwise.
 
 ## Datasets
 
+The legacy files named in this section (`data/idmap`, `ms_pipeline/`, `etl/`)
+were removed on `feat/retire-legacy`; their last state is tagged
+`v0.1.0-legacy`.
+
+
 | claim in the old repository | what the record says | source |
 |---|---|---|
 | PXD028735 is a TNF phospho time course in HeLa | "A comprehensive LFQ benchmark dataset to validate data analysis pipelines on modern day acquisition strategies in proteomics"; organisms *Candida albicans* (yeast), *Escherichia coli*, *Homo sapiens*; "No PTMs are included in the dataset"; doi:10.1038/s41597-022-01216-6 | PRIDE API v3 `projects/PXD028735` |

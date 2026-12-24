@@ -23,16 +23,8 @@ ruff = ">=0.6"
 mypy = ">=1.10"
 mkdocs = ">=1.6"
 
-[feature.legacy.dependencies]
-# Only for the legacy code (ms_pipeline/, etl/, apps/, data/) and its tests.
-# Removed together with that code on feat/retire-legacy.
-pandas = ">=1.5"
-numpy = ">=1.23"
-requests = ">=2.28"
-responses = ">=0.23"
-
 [environments]
-default = { features = ["dev", "legacy"], solve-group = "default" }
+default = { features = ["dev"], solve-group = "default" }
 
 [activation.env]
 # One shared cache for the conda/mamba environments that Nextflow builds for
@@ -44,7 +36,6 @@ NXF_CONDA_CACHEDIR = "$HOME/.cache/chronosforge/nxf-conda"
 lint = "ruff check src tests/front_end && ruff format --check src tests/front_end"
 typecheck = "mypy src"
 test = "python -m pytest tests -q -m 'not live'"
-test-integration = "python -m pytest integration_tests -q"
 docs = "mkdocs build --strict --site-dir site"
 
 # ── Steps (each prints its command before running it) ────────────────────────

@@ -1,6 +1,7 @@
 """Time labels: ``T60``, ``T6h``, ``10 minute``, ``24 h``, ``0``.
 
-Extends the label rule of the legacy parser (``apps/api/contracts/timepoints.py``:
+Extends the label rule of the legacy parser (``apps/api/contracts/timepoints.py``, tag
+v0.1.0-legacy:
 ``T<number>[h|m|min|d]``) with SDRF-style values (``<number> <unit>``). A bare
 number or a bare ``T<number>`` takes the layer's declared unit; no unit is ever
 guessed. Days are converted to hours, and every conversion is reported through

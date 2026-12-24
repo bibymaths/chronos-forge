@@ -2,11 +2,6 @@ site_name: ChronosForge
 site_description: Raw-data front end of the PhosKinTime ecosystem
 docs_dir: docs
 strict: true
-exclude_docs: |
-  legacy/
-  superpowers/
-  architecture/
-  plans/
 nav:
   - Home: index.md
   - Steps:
